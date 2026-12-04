@@ -51,6 +51,28 @@
 .suggest .s-empty { margin: 0; }
 .cloud-message { margin: 12px 16px; }
 .welcome { padding: 38px 20px; }
+.reader-overview { margin-bottom: 24px; }
+.reader-overview h2, .report-panel h2 { font: 600 24px/1.4 var(--serif); margin: 0; }
+.reader-overview > .caption { margin: 5px 0 13px; }
+.takeaways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.takeaway { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 19px; overflow-wrap: anywhere; }
+.takeaway h3 { margin: 4px 0 11px; font: 600 21px/1.5 var(--serif); }
+.takeaway .caption { margin: 0; color: var(--accent); }
+.takeaway details p { margin: 7px 0 0; color: var(--muted); }
+.takeaway summary, .report-picker summary, .report-details > summary { cursor: pointer; }
+.takeaway summary, .report-picker summary { color: var(--muted); }
+.report-picker { margin: 11px 0; }
+.report-picker .report-mini { margin: 10px 0; }
+.report-details > summary { font: 600 17px/1.6 var(--serif); padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.report-details #sec-overview { padding-top: 20px; }
+.report-actions .plain { display: inline-flex; align-items: center; min-height: 37px; }
+@media (max-width: 600px) { .takeaways { grid-template-columns: minmax(0, 1fr); gap: 9px; } }
+@media print {
+  .hero, footer, #report-panel, #chapter-nav, .report-details > summary { display: none !important; }
+  body { background: white; }
+  main.wrap { width: 100%; padding: 0; }
+  .takeaway { break-inside: avoid; }
+}
 
 @media (max-width: 900px) {
   .controls { grid-template-columns: minmax(160px, 1.4fr) repeat(2, minmax(120px, 1fr)); }

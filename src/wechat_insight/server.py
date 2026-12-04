@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
+from collections import OrderedDict
+from secrets import token_urlsafe
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -10,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
-from . import analysis, conclusions, report, sample, words
+from . import analysis, conclusions, reader, report, sample, words
 from .config import Profile, discover, load_profile
 from .source import Conversation, Source, SourceError
 
@@ -68,6 +71,7 @@ class State:
                 'wal_pages': conversation.wal_pages, 'source': '演示数据' if self.demo else '本机微信数据库',
                 'timezone': 'Asia/Shanghai'}
         payload = analysis.build(frame, meta)
+        payload['takeaways'] = reader.takeaways(reader.timing_rows(frame), meta['contact'])
         keyword = words.analyse(frame)
         payload['notes'] = [
             '所有统计按北京时间自然日；同一条消息只计数一次。',
@@ -124,6 +128,22 @@ class Registry:
         self.profile = profile
         self._states: dict[tuple, State] = {}
         self._lock = threading.Lock()
+        self._reports: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+
+    def prepare_report(self, content: bytes, filename: str) -> str:
+        token = token_urlsafe(24)
+        with self._lock:
+            self._reports[token] = (content, filename)
+            if len(self._reports) > 8:
+                self._reports.popitem(last=False)
+        return f'/api/reports/{token}'
+
+    def get_report(self, token: str) -> tuple[bytes, str] | None:
+        with self._lock:
+            asset = self._reports.get(token)
+            if asset:
+                self._reports.move_to_end(token)
+            return asset
 
     def setup(self, profile_path: str | None) -> dict:
         if isinstance(self.profile, Profile) and not profile_path:
@@ -163,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_request(self, code='-', size='-'):
         path = urlparse(self.path).path
+        if path.startswith('/api/reports/'):
+            path = '/api/reports/<report>'
         self.log_message('%s %s %s', self.command, path, code)
 
     def _json(self, payload, status=HTTPStatus.OK):
@@ -176,6 +198,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def _error(self, message: str, status=HTTPStatus.BAD_REQUEST):
         self._json({'error': message}, status)
+
+    def _file(self, body: bytes, filename: str, content_type: str, *, inline: bool = False):
+        self.send_response(HTTPStatus.OK)
+        self.send_header('Content-Type', content_type)
+        mode = 'inline' if inline else 'attachment'
+        fallback = 'ChatJournal.' + filename.rsplit('.', 1)[1]
+        self.send_header('Content-Disposition', f"{mode}; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}")
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
 
     def _static(self, name: str):
         target = (STATIC / name).resolve()
@@ -211,7 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({'contacts': state.contacts(query.get('q', '').strip())})
             if path == '/api/sections':
                 return self._json({'sections': [{'key': key, 'label': label} for key, label in report.SECTIONS],
-                                   'default': report.DEFAULT_SECTIONS})
+                                   'default': report.WEB_DEFAULT_SECTIONS})
             if path == '/api/analysis':
                 state = self.registry.state(profile, demo)
                 contact = query.get('contact', '')
@@ -236,19 +269,33 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
-            if path == '/api/report':
+            if path.startswith('/api/reports/'):
+                asset = self.registry.get_report(path.removeprefix('/api/reports/'))
+                if asset is None:
+                    return self._error('报告链接已失效，请回到分析页面重新生成。', HTTPStatus.NOT_FOUND)
+                body, filename = asset
+                return self._file(body, filename, 'text/html; charset=utf-8', inline=query.get('view') == '1')
+            if path in ('/api/report', '/api/report/prepare', '/api/mobile'):
                 state = self.registry.state(profile, demo)
                 contact = query.get('contact', '')
-                html = state.html(contact, query.get('start'), query.get('end'), query.get('sections'))
+                start, end = query.get('start'), query.get('end')
+                bundle = state.bundle(contact, start, end)
+                label = bundle['meta']['contact']
+                name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '-', label).strip(' .')[:60] or '对话'
+                if path == '/api/mobile':
+                    if len(bundle['frame']) > reader.MAX_MOBILE_MESSAGES:
+                        raise SourceError('这段记录超过 Android 导入上限，请缩短分析日期范围。')
+                    payload = {'format': reader.MOBILE_FORMAT, 'contact': label,
+                               'messages': reader.timing_rows(bundle['frame'])}
+                    body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                    return self._file(body, f'聊天记录-{name}.json', 'application/json; charset=utf-8')
+                html = state.html(contact, start, end, query.get('sections'))
                 body = html.encode('utf-8')
-                self.send_response(HTTPStatus.OK)
-                self.send_header('Content-Type', 'text/html; charset=utf-8')
-                self.send_header('Content-Disposition', f"attachment; filename*=UTF-8''{quote('聊天记录报告.html')}")
-                self.send_header('Content-Length', str(len(body)))
-                self.send_header('Cache-Control', 'no-store')
-                self.end_headers()
-                self.wfile.write(body)
-                return
+                filename = f'聊天记录报告-{name}.html'
+                if path == '/api/report/prepare':
+                    link = self.registry.prepare_report(body, filename)
+                    return self._json({'download': link, 'preview': link + '?view=1'})
+                return self._file(body, filename, 'text/html; charset=utf-8')
             if path.startswith('/'):
                 return self._static(path.lstrip('/'))
             self.send_error(HTTPStatus.NOT_FOUND)

@@ -132,6 +132,11 @@ def response(frame: pd.DataFrame) -> dict:
         points, curve = None, None
         order = np.argsort(part.time.to_numpy())
         times, events = part.time.to_numpy()[order], part.event.to_numpy()[order]
+        if not len(times):
+            result.append({'name': person, 'opportunities': 0, 'censored': 0,
+                           'median_min': None, 'within_1': 0.0, 'within_5': 0.0,
+                           'within_30': 0.0, 'alt_within_5': 0.0, 'risk': [0, 0, 0], 'km': []})
+            continue
         unique, first = np.unique(times, return_index=True)
         failures = np.add.reduceat(events.astype(int), first)
         curve = np.cumprod(1 - failures / (len(times) - first))

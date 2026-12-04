@@ -103,6 +103,28 @@ def test_peak_ratio_skipped_when_median_is_zero():
     assert '就不算“几倍”了' in text
 
 
+def test_reader_summary_has_an_evidence_threshold():
+    from wechat_insight.reader import takeaways
+
+    assert all('还看不出' in finding['title'] for finding in takeaways([(0, 0)], '小林'))
+    rows = []
+    for day in range(6):
+        at = day * 86400
+        rows.extend([(at, 0), (at + 60, 1), (at + 3960, 0), (at + 4020, 1)])
+    opening, reply = takeaways(rows, '小林')
+    assert opening['title'] == '我更常主动开口'
+    assert reply['title'] == '小林回应更及时'
+
+
+def test_response_with_only_one_sender_has_an_empty_series():
+    from wechat_insight import sample
+
+    frame = analysis.prepare(sample.frame()).head(1)
+    result = analysis.response(frame)
+    assert sum(row['opportunities'] for row in result['by_person']) == 1
+    assert any(row['km'] == [] for row in result['by_person'])
+
+
 def test_conclusions_are_non_empty(bundle):
     for key in ('overview', 'response', 'sessions', 'burstiness', 'circadian', 'language'):
         assert bundle['conclusions'][key], key

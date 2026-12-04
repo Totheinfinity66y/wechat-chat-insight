@@ -48,7 +48,7 @@ def test_sections_and_setup(server):
     payload = json.loads(body)
     assert status == 200
     assert len(payload['sections']) >= 8
-    assert payload['default'] == [item['key'] for item in payload['sections']]
+    assert payload['default'] == ['summary']
     status, body = fetch(f'{server}/api/setup')
     assert json.loads(body)['demo'] is True
 
@@ -151,3 +151,33 @@ def test_report_wordcloud_only_when_selected_and_available(monkeypatch):
     bundle['words']['top'] = []
     assert 'window.__INSIGHT__=' in report.build_html(bundle, ['words'])
     assert calls == [frame]
+
+
+def test_prepared_report_can_preview_and_retry_download(server):
+    params = urllib.parse.urlencode({'contact': 'demo_contact', 'sections': 'summary'})
+    _, body = fetch(f'{server}/api/report/prepare?{params}')
+    links = json.loads(body)
+    with urllib.request.urlopen(server + links['preview'], timeout=10) as response:
+        assert response.headers['Content-Disposition'].startswith('inline;')
+        html = response.read()
+    assert '聊天记录报告'.encode() in html
+    assert '查看依据'.encode() in html
+    assert b'echarts' not in html
+    for _ in range(2):
+        with urllib.request.urlopen(server + links['download'], timeout=10) as response:
+            assert response.headers['Content-Disposition'].startswith('attachment;')
+            assert int(response.headers['Content-Length']) == len(html)
+            assert response.read() == html
+
+
+def test_mobile_export_contains_only_timestamp_and_sender(server):
+    query = urllib.parse.urlencode({'contact': 'demo_contact'})
+    with urllib.request.urlopen(f'{server}/api/mobile?{query}', timeout=15) as response:
+        payload = json.load(response)
+        assert response.headers['Content-Disposition'].startswith('attachment;')
+    assert set(payload) == {'format', 'contact', 'messages'}
+    assert payload['format'] == 'chat-journal-timing-v1'
+    rows = payload['messages']
+    assert len(rows) > 100
+    assert all(isinstance(ts, int) and side in (0, 1) for ts, side in rows)
+    assert rows == sorted(rows, key=lambda row: row[0])

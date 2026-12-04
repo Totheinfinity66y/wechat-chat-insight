@@ -10,7 +10,7 @@
 
 1. **打开工具**：拿到 [Windows 便携版 EXE](#windows-便携版-exe) 后直接双击。从源码运行时，可双击 `启动聊天小站.bat`，或执行 `wechat-insight serve --open`。启动窗口会显示本机网址并自动打开浏览器，关闭窗口即可停止服务。
 2. **选人和日期**：在下拉列表选择联系人，按需填写日期，再点「查看记录」。
-3. **下载报告**：分析完成后勾选章节。下载的 HTML 可离线打开，也可通过浏览器打印成 PDF。
+3. **保存报告**：点「生成报告」，再选择「保存 HTML」或「打开报告 / 打印」。默认只保存互动结论，可展开「选择报告内容」加入图表。
 
 点页面上的「查看演示」即可试用合成数据。也可运行 `wechat-insight serve --demo --open`。
 
@@ -38,7 +38,7 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 ## 命令行
 
 ```bash
-pip install wechat_chat_insight-0.2.1-py3-none-any.whl
+pip install wechat_chat_insight-0.2.2-py3-none-any.whl
 
 wechat-insight serve --open                          # 网页工具，自动找密钥
 wechat-insight serve --demo --open                   # 合成数据
@@ -61,6 +61,16 @@ wechat-insight export --contact 一鸿 --sections overview,daily,words
 - “回消息”只表示对方又发了消息，不代表读到了或回了同一件事。
 - 词频和“说话方式接近程度”会被“最近在聊同一件事”带偏，不能当成感情好坏的证据。
 - 样本只有一段关系、几个月，结论是描述，不是因果。
+
+## Android 版本
+
+安装 `ChatJournal-*-android.apk` 后，可以先点「查看演示」。分析自己的对话时，在电脑端小站先分析所需日期范围，再点「导出 Android 导入文件」，把生成的 JSON 传到手机，在 Android 小站中点「导入聊天记录」。这个文件包含联系人显示名、消息时间及发送方，不包含聊天正文或密钥。手机端支持重选日期和查看互动结论。
+
+Android 使用系统文件选择器。受 Android 应用存储隔离限制，微信私有数据库和普通微信备份不能直接作为导入文件。在手机端点「保存报告」并选择位置，即可写入离线 HTML。
+
+如需自行生成导入文件，格式为 `{"format":"chat-journal-timing-v1","contact":"联系人","messages":[[1777597200,0],[1777597380,1]]}`。时间用 Unix 秒，发送方 `0` 表示我，`1` 表示对方。最多 25 万条。
+
+从源码构建 APK，使用已配置 Android SDK 和 JDK 17 的 Python 3.11+ 环境执行 `python packaging/build_android.py`。默认使用平台 `android-37.0` 和构建工具 `36.0.0`，可分别用 `--platform` 和 `--build-tools` 指定本机已安装版本。生成的 APK 使用本地测试签名，Android 8.0 以上可安装。
 
 ## Windows 便携版 EXE
 

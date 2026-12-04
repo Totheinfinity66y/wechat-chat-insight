@@ -328,6 +328,28 @@ function renderWords(data,clouds){
  table('month-word-table',['月份','文本条数','有效词次','高频词'],(words.months||[]).map(m=>{const r=words.per_month[m];return [m,fmt(r.messages),fmt(r.tokens),r.top.slice(0,6).map(i=>`${i.word}(${i.count})`).join('、')];}));
 }
 
+function renderTakeaways(data) {
+  const container = $('takeaways');
+  $('reader-scope').textContent = `${data.meta.contact} · ${data.meta.first.slice(0, 10)} 至 ${data.meta.last.slice(0, 10)}`;
+  container.replaceChildren(...(data.takeaways || []).map((finding) => {
+    const card = document.createElement('article');
+    card.className = 'takeaway';
+    const label = document.createElement('p');
+    label.className = 'caption';
+    label.textContent = finding.label;
+    const title = document.createElement('h3');
+    title.textContent = finding.title;
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = '查看依据';
+    const basis = document.createElement('p');
+    basis.textContent = finding.basis;
+    details.append(summary, basis);
+    card.append(label, title, details);
+    return card;
+  }));
+}
+
 function renderAll(data, clouds) {
   currentData=data; calendarPage=0; selectedDay=null; dateNotes.clear();
   $('calendar-detail').textContent='选择日期查看消息明细。';$('note-form').hidden=true;
@@ -337,6 +359,8 @@ function renderAll(data, clouds) {
   $('empty').hidden = true;
   $('result').hidden = false;
   $('chapter-nav').hidden = false;
+  $('report-details').open = false;
+  renderTakeaways(data);
   charts.splice(0).forEach((chart) => chart.dispose());
   const failures=[];const safe = (label, fn) => {
     try { fn(); } catch (error) { console.error(label, error);failures.push(label); }
@@ -377,7 +401,8 @@ function bootOffline({ data, clouds }) {
 
   const keys = window.__REPORT_SECTIONS__;
   if (!Array.isArray(keys) || !keys.length) return;
-  document.querySelectorAll('#result > section').forEach((section) => {
+  $('reader-overview').hidden = !keys.includes('summary');
+  document.querySelectorAll('#detail-sections > section').forEach((section) => {
     const key = section.id === 'appendix' ? 'appendix' : section.id.replace(/^sec-/, '');
     if (!keys.includes(key)) section.remove();
   });
@@ -385,6 +410,8 @@ function bootOffline({ data, clouds }) {
     if (!$(link.hash.slice(1))) link.remove();
   });
   if (!$('chapter-nav').querySelector('a')) $('chapter-nav').hidden = true;
+  $('report-details').hidden = !$('detail-sections').querySelector('section');
+  $('report-details').open = !$('report-details').hidden;
 }
 
 async function request(url) {
@@ -413,6 +440,14 @@ function bootLive() {
   const reportPanel = $('report-panel');
   const reportButton = $('make-report');
   const reportStatus = $('report-status');
+  const download = $('report-download');
+  const preview = $('report-preview');
+  const mobile = $('mobile-export');
+  function clearReport() {
+    download.hidden = true;
+    preview.hidden = true;
+    reportStatus.textContent = '';
+  }
   let profile = null;
   let sourceReady = false;
   let checkingSource = false;
@@ -559,7 +594,7 @@ function bootLive() {
     $('chapter-nav').hidden = true;
     $('result').hidden = true;
     reportPanel.hidden = true;
-    reportStatus.textContent = '';
+    clearReport();
     $('empty').hidden = false;
     status.textContent = '';
   }
@@ -690,12 +725,14 @@ function bootLive() {
       };
       status.textContent = completed.status;
       $('report-scope').textContent = `${data.meta.contact} · ${data.meta.first.slice(0, 10)} — ${data.meta.last.slice(0, 10)}`;
-      reportStatus.textContent = '';
+      clearReport();
+      mobile.href = api('mobile', new URLSearchParams(query));
+      mobile.hidden = data.meta.messages > 250000;
       reportPanel.hidden = false;
       try {
         await loadSections();
       } catch (error) {
-        reportStatus.textContent = '加载章节失败。点击下载可重试。';
+        reportStatus.textContent = '加载报告内容失败，可以点击生成报告重试。';
       }
     } catch (error) {
       status.textContent = error.message;
@@ -711,35 +748,34 @@ function bootLive() {
   for (const [id, checked] of [['select-all', true], ['select-none', false]]) {
     $(id).addEventListener('click', () => {
       document.querySelectorAll('#report-options input').forEach((item) => { item.checked = checked; });
-      reportStatus.textContent = '';
+      clearReport();
     });
   }
+  $('report-options').addEventListener('change', clearReport);
 
   reportButton.addEventListener('click', async () => {
     if (!completed) return;
-    const { query, contact } = completed;
-    const sourceProfile = profile;
+    const selectedAnalysis = completed;
     reportButton.disabled = true;
+    clearReport();
+    reportStatus.textContent = '正在生成离线报告…';
     try {
       await loadSections();
       const keys = Array.from(document.querySelectorAll('#report-options input:checked'), (item) => item.value);
       if (!keys.length) {
-        reportStatus.textContent = '至少勾选一个章节。';
+        reportStatus.textContent = '至少勾选一项报告内容。';
         return;
       }
-      reportStatus.textContent = '正在生成离线报告…';
-      const downloadQuery = new URLSearchParams(query);
+      const downloadQuery = new URLSearchParams(selectedAnalysis.query);
       downloadQuery.set('sections', keys.join(','));
-      if (sourceProfile) downloadQuery.set('profile', sourceProfile);
-      if (previewMode) downloadQuery.set('demo', '1');
-      const response = await request('/api/report?' + downloadQuery);
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(await response.blob());
-      const filename = contact.replace(/[<>:"/\\|?*]/g, '-').slice(0, 70);
-      link.download = `聊天记录报告-${filename}.html`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
-      reportStatus.textContent = `报告已生成，共 ${keys.length} 个章节。请在浏览器下载记录中打开。`;
+      const links = await getJSON(api('report/prepare', downloadQuery));
+      if (completed !== selectedAnalysis) return;
+      download.href = links.download;
+      preview.href = links.preview;
+      download.hidden = false;
+      preview.hidden = false;
+      reportStatus.textContent = '报告已准备好，可以保存为 HTML，或打开后打印。';
+      download.focus();
     } catch (error) {
       reportStatus.textContent = error.message;
     } finally {
