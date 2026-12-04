@@ -42,6 +42,23 @@ def fetch(url):
         return response.status, response.read()
 
 
+def test_sections_and_setup(server):
+    status, body = fetch(f'{server}/api/sections')
+    payload = json.loads(body)
+    assert status == 200
+    assert len(payload['sections']) >= 8
+    assert payload['default'] == [item['key'] for item in payload['sections']]
+    status, body = fetch(f'{server}/api/setup')
+    assert json.loads(body)['demo'] is True
+
+
+def test_report_filters_sections():
+    from wechat_insight import report
+    assert report.normalise('overview,words') == ['overview', 'words']
+    assert report.normalise('nope') == report.DEFAULT_SECTIONS
+    assert report.normalise('') == report.DEFAULT_SECTIONS
+
+
 def test_health(server):
     status, body = fetch(f'{server}/api/health')
     assert status == 200

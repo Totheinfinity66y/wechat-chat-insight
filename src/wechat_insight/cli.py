@@ -10,7 +10,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-from . import analysis, conclusions, sample, words
+from . import analysis, conclusions, report, sample, words
 from .config import load_profile
 from .server import STATIC, State, serve
 from .source import SourceError
@@ -74,26 +74,9 @@ def cmd_export(args) -> int:
     bundle = state.bundle(args.contact, args.start, args.end)
     payload = {key: value for key, value in bundle.items() if key != 'frame'}
 
-    clouds = {}
-    for key, month, who in [('全部', 'all', 'all'), ('我', 'all', '我'), ('对方', 'all', '对方')]:
-        data = words.cloud(bundle['frame'], month=month, who=who)
-        clouds[key] = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
-    for month in bundle['words']['months']:
-        data = words.cloud(bundle['frame'], month=month, who='all')
-        clouds[month] = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
-
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
-    html = (STATIC / 'index.html').read_text(encoding='utf-8')
-    css = (STATIC / 'style.css').read_text(encoding='utf-8')
-    echarts = (STATIC / 'echarts.min.js').read_text(encoding='utf-8')
-    app = (STATIC / 'app.js').read_text(encoding='utf-8')
-    data_script = 'window.__INSIGHT__=' + json.dumps({'data': payload, 'clouds': clouds}, ensure_ascii=False) + ';'
-    data_script = data_script.replace('</', '<\\/')
-    html = html.replace('<link rel="stylesheet" href="/style.css">', f'<style>{css}</style>')
-    html = html.replace('<script src="/echarts.min.js"></script>', f'<script>{echarts}</script>')
-    html = html.replace('<script src="/app.js"></script>',
-                        f'<script>{data_script}</script><script>{app.replace("</", "<\\/")}</script>')
+    html = report.build_html(bundle, sections=args.sections)
     target = out / '聊天洞察报告.html'
     target.write_text(html, encoding='utf-8')
 
@@ -105,6 +88,7 @@ def cmd_export(args) -> int:
           'peak_date', 'peak_total', 'top5_share'])
     _csv(out / '词频.csv', bundle['words']['top'], ['word', 'count', 'messages', 'me', 'peer', 'share'])
     print(f'已导出：{target}')
+    print(f'包含章节：{", ".join(report.normalise(args.sections))}')
     print(f'附带：analysis.json、日统计.csv、月统计.csv、词频.csv（{out}）')
     return 0
 
@@ -139,6 +123,7 @@ def main(argv=None) -> int:
     export.add_argument('--out', default='report')
     export.add_argument('--start')
     export.add_argument('--end')
+    export.add_argument('--sections', help='逗号分隔的章节键，默认全部；可用 ' + ', '.join(k for k, _ in report.SECTIONS))
     export.set_defaults(func=cmd_export)
 
     args = parser.parse_args(argv)

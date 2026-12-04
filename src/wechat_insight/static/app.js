@@ -418,3 +418,197 @@ document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>
     run();
   }
 })();
+
+/* ---------- 数据源发现、联系人联想、按章节生成报告 ---------- */
+(function () {
+  const el = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const state = { profile: params.get('profile') || null, sections: [], timer: null };
+
+  document.documentElement.classList.add('js-ready');
+
+  /* 1. 离线报告：隐藏数据源与报告面板，并按勾选裁剪章节 */
+  if (window.__INSIGHT__) {
+    el('setup-bar')?.remove();
+    el('report-panel')?.remove();
+    const keys = window.__REPORT_SECTIONS__;
+    if (Array.isArray(keys) && keys.length) {
+      setTimeout(() => {
+        document.querySelectorAll('main section[id]').forEach((section) => {
+          const key = section.id === 'appendix' ? 'appendix' : section.id.replace(/^sec-/, '');
+          if (!keys.includes(key)) section.remove();
+        });
+        document.querySelectorAll('#chapter-nav .nav-link').forEach((link) => {
+          const target = (link.getAttribute('href') || '').replace('#', '');
+          if (target && !document.getElementById(target)) link.remove();
+        });
+      }, 0);
+    }
+    return;
+  }
+
+  /* 2. 所有 API 请求自动带上当前数据源 */
+  const rawFetch = window.fetch.bind(window);
+  window.fetch = (input, init) => {
+    let url = typeof input === 'string' ? input : input.url;
+    if (state.profile && url.startsWith('/api/') && !url.includes('profile=')) {
+      url += (url.includes('?') ? '&' : '?') + 'profile=' + encodeURIComponent(state.profile);
+    }
+    return rawFetch(url, init);
+  };
+
+  /* 3. 数据源状态 */
+  function paintSetup(info) {
+    const bar = el('setup-bar');
+    if (!bar) return;
+    bar.classList.toggle('ok', !!info.found);
+    bar.classList.toggle('warn', !info.found);
+    el('setup-title').textContent = info.found
+      ? (info.demo ? '演示模式：使用内置合成数据' : '已找到本机微信数据')
+      : '没有找到可用的聊天数据';
+    const detail = info.found
+      ? [info.profile, info.db_dir].filter(Boolean).join(' · ')
+      : (info.message || '请手动指定密钥目录');
+    el('setup-detail').textContent = detail.length > 110 ? detail.slice(0, 108) + '…' : detail;
+    if (!info.found) el('setup-form').hidden = false;
+  }
+
+  async function scan(profile) {
+    const query = profile ? '?profile=' + encodeURIComponent(profile) : '';
+    const response = await rawFetch('/api/setup' + query);
+    return response.json();
+  }
+
+  scan(state.profile).then((info) => {
+    if (!state.profile && info.profile) state.profile = info.profile;
+    paintSetup(info);
+  }).catch(() => paintSetup({ found: false, message: '无法连接到本地服务' }));
+
+  el('setup-rescan')?.addEventListener('click', async () => {
+    el('setup-title').textContent = '正在重新查找…';
+    try { paintSetup(await scan(state.profile)); }
+    catch { paintSetup({ found: false, message: '查找失败，请手动指定目录' }); }
+  });
+
+  el('setup-manual')?.addEventListener('click', () => {
+    const form = el('setup-form');
+    form.hidden = !form.hidden;
+    if (!form.hidden) el('profile-path').focus();
+  });
+
+  el('setup-form')?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const path = el('profile-path').value.trim();
+    if (!path) return;
+    const info = await scan(path).catch(() => null);
+    if (info?.found) {
+      const next = new URL(location.href);
+      next.searchParams.set('profile', path);
+      const contact = el('contact')?.value.trim();
+      if (contact) next.searchParams.set('contact', contact);
+      location.href = next.toString();
+    } else {
+      paintSetup({ found: false, message: info?.message || '这个目录里没有 config.json 与 all_keys.json' });
+    }
+  });
+
+  /* 4. 联系人关键词联想 */
+  const input = el('contact');
+  const box = el('contact-suggest');
+  if (input && box) {
+    const close = () => { box.hidden = true; box.innerHTML = ''; };
+    input.addEventListener('input', () => {
+      clearTimeout(state.timer);
+      const value = input.value.trim();
+      if (!value) return close();
+      state.timer = setTimeout(async () => {
+        try {
+          const data = await (await fetch('/api/contacts?q=' + encodeURIComponent(value))).json();
+          const items = (data.contacts || []).slice(0, 8);
+          if (!items.length) { box.innerHTML = '<div class="s-empty">没有匹配的联系人</div>'; box.hidden = false; return; }
+          box.innerHTML = items.map((item) => {
+            const nick = item.nickname && item.nickname !== item.label ? `<span class="s-nick">${item.nickname}</span>` : '';
+            return `<button type="button" role="option" data-label="${encodeURIComponent(item.label)}"><span class="s-remark">${item.label}</span>${nick}</button>`;
+          }).join('');
+          box.hidden = false;
+        } catch { close(); }
+      }, 220);
+    });
+    box.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-label]');
+      if (!button) return;
+      input.value = decodeURIComponent(button.dataset.label);
+      close();
+      el('analysis-form')?.requestSubmit();
+    });
+    input.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
+    document.addEventListener('click', (event) => {
+      if (!box.contains(event.target) && event.target !== input) close();
+    });
+  }
+
+  /* 5. 报告章节勾选与下载 */
+  async function buildReportPanel() {
+    const panel = el('report-panel');
+    if (!panel || state.sections.length) return;
+    try {
+      const data = await (await fetch('/api/sections')).json();
+      state.sections = data.sections;
+      el('report-options').innerHTML = data.sections.map((item, index) =>
+        `<label><input type="checkbox" value="${item.key}" ${index < data.sections.length ? 'checked' : ''}>${item.label}</label>`).join('');
+    } catch { return; }
+    panel.hidden = false;
+  }
+
+  function chosen() {
+    return Array.from(document.querySelectorAll('#report-options input:checked')).map((item) => item.value);
+  }
+
+  el('select-all')?.addEventListener('click', () => {
+    document.querySelectorAll('#report-options input').forEach((item) => { item.checked = true; });
+  });
+  el('select-none')?.addEventListener('click', () => {
+    document.querySelectorAll('#report-options input').forEach((item) => { item.checked = false; });
+  });
+
+  el('make-report')?.addEventListener('click', async () => {
+    const contact = el('contact')?.value.trim();
+    if (!contact) { el('report-status').textContent = '先填写联系人。'; return; }
+    const keys = chosen();
+    if (!keys.length) { el('report-status').textContent = '至少勾选一个章节。'; return; }
+    const status = el('report-status');
+    const button = el('make-report');
+    status.textContent = '正在生成报告（首次需要生成词云，约 20 秒）…';
+    button.disabled = true;
+    const query = new URLSearchParams({ contact, sections: keys.join(',') });
+    const start = el('start')?.value;
+    const end = el('end')?.value;
+    if (start) query.set('start', start);
+    if (end) query.set('end', end);
+    if (state.profile) query.set('profile', state.profile);
+    try {
+      const response = await rawFetch('/api/report?' + query.toString());
+      if (!response.ok) throw new Error((await response.json()).error || '生成失败');
+      const blob = await response.blob();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = `聊天记录报告-${contact}.html`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+      status.textContent = `已生成：包含 ${keys.length} 个章节，可直接打开或打印为 PDF。`;
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  /* 6. 分析完成后显示报告面板 */
+  const statusNode = el('status');
+  if (statusNode) {
+    new MutationObserver(() => {
+      if ((statusNode.textContent || '').startsWith('完成')) buildReportPanel();
+    }).observe(statusNode, { childList: true, characterData: true, subtree: true });
+  }
+  if (params.get('contact')) setTimeout(buildReportPanel, 1500);
+})();

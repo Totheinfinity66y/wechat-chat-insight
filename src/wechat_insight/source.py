@@ -145,6 +145,7 @@ class Source:
         self.profile = profile
         self._contacts = None
         self._self_wxid = None
+        self._chatted: set[str] | None = None
         match = WXID.match(profile.db_dir.parent.name)
         if match:
             self._self_wxid = match.group(1)
@@ -161,6 +162,25 @@ class Source:
             raise SourceError(f'数据库文件不存在：{path}')
         return open_database(path, record, stats)
 
+    def _chatted_md5(self) -> set[str]:
+        """Table names in the message shards reveal who actually has history."""
+        if self._chatted is not None:
+            return self._chatted
+        found: set[str] = set()
+        for relative in self._shards():
+            try:
+                connection = self._db(relative)
+            except SourceError:
+                continue
+            try:
+                for (name,) in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'Msg_%'"):
+                    found.add(name[4:])
+            finally:
+                connection.close()
+        self._chatted = found
+        return found
+
     def contacts(self) -> list[dict]:
         if self._contacts is None:
             connection = self._db('contact\\contact.db')
@@ -172,10 +192,12 @@ class Source:
                 ).fetchall()
             finally:
                 connection.close()
+            chatted = self._chatted_md5()
             self._contacts = [
                 {'wxid': wxid, 'remark': remark or '', 'nickname': nick or '',
                  'label': remark or nick or alias or wxid}
                 for wxid, remark, nick, alias in rows
+                if hashlib.md5(wxid.encode()).hexdigest() in chatted
             ]
         return self._contacts
 

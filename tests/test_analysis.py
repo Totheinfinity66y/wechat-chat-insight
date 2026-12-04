@@ -87,7 +87,7 @@ def test_peak_ratio_skipped_when_median_is_zero():
                             'longest_gap': 0, 'longest_active': 1, 'gap_start': None, 'gap_end': None}}
     text = ' '.join(conclusions.overview(payload, {}))
     assert '相当于中位日' not in text
-    assert '中位日报文量为 0' in text
+    assert '就不算“几倍”了' in text
 
 
 def test_conclusions_are_non_empty(bundle):
