@@ -39,9 +39,15 @@ def cmd_contacts(args) -> int:
 def cmd_serve(args) -> int:
     profile = None if args.demo else _profile(args)
     httpd = serve(profile=profile, demo=args.demo, host=args.host, port=args.port)
-    url = f'http://{args.host}:{args.port}/'
+    from urllib.parse import urlencode
+    params = {}
     if args.contact:
-        url += f'?contact={args.contact}'
+        params['contact'] = args.contact
+    if args.start:
+        params['start'] = args.start
+    if args.end:
+        params['end'] = args.end
+    url = f'http://{args.host}:{args.port}/' + (f'?{urlencode(params)}' if params else '')
     print(f'服务已启动：{url}')
     print('按 Ctrl+C 结束。数据只在本机读取。')
     if args.open:
@@ -118,6 +124,8 @@ def main(argv=None) -> int:
     server.add_argument('--host', default='127.0.0.1')
     server.add_argument('--port', type=int, default=8770)
     server.add_argument('--contact', help='启动后自动分析的联系人')
+    server.add_argument('--start', help='自动分析时的开始日期，如 2026-10-01')
+    server.add_argument('--end', help='自动分析时的结束日期，如 2026-12-03')
     server.add_argument('--open', action='store_true', help='启动后自动打开浏览器')
     server.set_defaults(func=cmd_serve)
 

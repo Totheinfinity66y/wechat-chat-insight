@@ -444,5 +444,12 @@ async function run() {
   $('run').addEventListener('click', run);
   $('contact').addEventListener('keydown', (event) => { if (event.key === 'Enter') run(); });
   const preset = new URLSearchParams(location.search).get('contact');
-  if (preset) { $('contact').value = preset; run(); }
+  if (preset) {
+    $('contact').value = preset;
+    const start = new URLSearchParams(location.search).get('start');
+    const end = new URLSearchParams(location.search).get('end');
+    if (start) $('start').value = start;
+    if (end) $('end').value = end;
+    run();
+  }
 })();
