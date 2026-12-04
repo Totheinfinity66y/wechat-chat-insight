@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wechat-chat-insight"
+version = "0.1.0"
+description = "Turn a local WeChat conversation into a verifiable behaviour and language dashboard."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "WeChat Chat Insight contributors" }]
+keywords = ["wechat", "chat-analysis", "visualization", "survival-analysis", "wordcloud"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Sociology",
+]
+dependencies = [
+  "pandas>=2.0",
+  "numpy>=1.24",
+  "scipy>=1.10",
+  "scikit-learn>=1.3",
+  "jieba>=0.42",
+  "wordcloud>=1.9",
+  "pycryptodomex>=3.20",
+  "zstandard>=0.22",
+  "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "build>=1.2"]
+
+[project.scripts]
+wechat-insight = "wechat_insight.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/your-name/wechat-chat-insight"
+Issues = "https://github.com/your-name/wechat-chat-insight/issues"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wechat_insight = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

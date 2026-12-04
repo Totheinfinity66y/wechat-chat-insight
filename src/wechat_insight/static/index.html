@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聊天记录行为分析</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">WeChat Chat Insight · 本地运行</p>
+    <h1>把一段聊天记录，拆成可核对的行为与用词</h1>
+    <p class="lede">日历热力图、逐日消息与 7 日均线、回复等待、会话结构、突发性、昼夜节律、语言相似度和按月词云。所有计算在本机完成，正文不会离开这台电脑。</p>
+    <div class="controls">
+      <div class="field">
+        <label for="contact">联系人（备注名或昵称）</label>
+        <input id="contact" list="contact-list" placeholder="输入备注名，例如 一鸿" autocomplete="off">
+        <datalist id="contact-list"></datalist>
+      </div>
+      <div class="field"><label for="start">开始日期（可选）</label><input type="date" id="start"></div>
+      <div class="field"><label for="end">结束日期（可选）</label><input type="date" id="end"></div>
+      <button class="primary" id="run">开始分析</button>
+      <span class="status" id="status"></span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="card empty" id="empty">输入联系人后开始分析。若用 <code>--demo</code> 启动，可直接点“开始分析”查看演示数据。</div>
+
+  <div id="result" hidden>
+    <section id="sec-overview">
+      <div class="section-head"><h2>总览</h2><span id="range-label"></span></div>
+      <div class="kpis" id="kpis"></div>
+      <div class="conclusions" id="overview-conclusions"></div>
+      <p class="caption" id="notes"></p>
+    </section>
+
+    <section id="sec-daily">
+      <div class="section-head"><h2>逐日消息</h2><span>按真实日期间距排列，零消息日保留为空</span></div>
+      <div class="grid two">
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">日消息量折线</h3>
+          <div class="chart" id="chart-daily-line"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">逐日柱状 + 7 日滚动均值</h3>
+          <div class="chart" id="chart-daily-bar"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-calendar">
+      <div class="section-head"><h2>日历热力图</h2><span>连续活跃与空档；日期越深表示消息越多</span></div>
+      <div class="card"><div id="chart-calendar" style="width:100%"></div></div>
+    </section>
+
+    <section id="sec-monthly">
+      <div class="section-head"><h2>跨月对比</h2><span>总量、活跃天数与活跃日强度</span></div>
+      <div class="grid two">
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">每月消息总量</h3>
+          <div class="chart" id="chart-monthly-total"></div>
+        </div>
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">活跃日占比与活跃日日均</h3>
+          <div class="chart" id="chart-monthly-avg"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <table id="monthly-table"></table>
+      </div>
+    </section>
+
+    <section id="sec-peaks">
+      <div class="section-head"><h2>峰值日</h2><span>消息最多的五天与月度集中度</span></div>
+      <div class="grid two">
+        <div class="card"><table id="peak-table"></table></div>
+        <div class="card" id="peak-notes"></div>
+      </div>
+    </section>
+
+    <section id="sec-response">
+      <div class="section-head"><h2>1 · 回复等待时间</h2><span>Kaplan–Meier，右删失处理观察截止</span></div>
+      <div class="card">
+        <div class="chart tall" id="chart-km"></div>
+        <p class="caption">横轴为等待分钟数（对数刻度）。两条曲线分别表示对方和我方在下一条消息到来前仍未接话的估计比例。</p>
+      </div>
+      <div class="card" style="margin-top:16px"><table id="response-table"></table></div>
+      <div class="conclusions" id="response-conclusions" style="margin-top:16px"></div>
+    </section>
+
+    <section id="sec-sessions">
+      <div class="section-head"><h2>2 · 会话发起与维持</h2><span>改变静默阈值做敏感性检查</span></div>
+      <div class="card"><table id="session-table"></table></div>
+      <div class="conclusions" id="session-conclusions" style="margin-top:16px"></div>
+    </section>
+
+    <section id="sec-burst">
+      <div class="section-head"><h2>3 · 突发性</h2><span>保留每小时消息量，打散小时内时刻的随机参照</span></div>
+      <div class="grid two">
+        <div class="card"><div class="chart" id="chart-burst"></div></div>
+        <div class="conclusions" id="burst-conclusions" style="align-self:start"></div>
+      </div>
+    </section>
+
+    <section id="sec-circadian">
+      <div class="section-head"><h2>4 · 昼夜节律与同步</h2><span>小时分布与星期 × 小时热力图</span></div>
+      <div class="grid two">
+        <div class="card"><div class="chart" id="chart-hourly"></div></div>
+        <div class="card"><div class="chart tall" id="chart-weekday"></div></div>
+      </div>
+      <div class="conclusions" id="circadian-conclusions" style="margin-top:16px"></div>
+    </section>
+
+    <section id="sec-language">
+      <div class="section-head"><h2>5 · 语言风格与语义</h2><span>功能词风格、字面相似度、语义相似度与错配基线</span></div>
+      <div class="card"><div class="chart tall" id="chart-language"></div></div>
+      <div class="card" style="margin-top:16px"><table id="language-table"></table></div>
+      <div class="conclusions" id="language-conclusions" style="margin-top:16px"></div>
+    </section>
+
+    <section id="sec-words">
+      <div class="section-head"><h2>词频与词云</h2><span>按月切分，虚词与真实姓名已剔除</span></div>
+      <div class="conclusions" id="word-conclusions" style="margin-bottom:16px"></div>
+      <div class="grid two">
+        <div class="card">
+          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">高频词 Top 20</h3>
+          <div class="chart tall" id="chart-words"></div>
+        </div>
+        <div class="card">
+          <table id="word-table"></table>
+          <p class="caption" id="emoji-note"></p>
+        </div>
+      </div>
+      <div class="clouds" id="clouds" style="margin-top:16px"></div>
+      <div class="card" style="margin-top:16px"><table id="month-word-table"></table></div>
+    </section>
+  </div>
+</main>
+
+<footer class="wrap">
+  本工具仅在本机读取微信 4.x 本地数据库，密钥与正文不写入磁盘、不上传网络。统计口径与局限见每节说明。
+</footer>
+
+<script src="/echarts.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
