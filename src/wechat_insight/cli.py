@@ -115,12 +115,17 @@ def main(argv=None) -> int:
     parser.add_argument('--demo', action='store_true', help='使用内置合成数据，不读取任何真实记录')
     sub = parser.add_subparsers(dest='command', required=True)
 
-    contacts = sub.add_parser('contacts', help='列出可分析的联系人')
+    # 允许 --demo / --profile 写在子命令后面，且不覆盖全局值
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument('--profile', default=argparse.SUPPRESS, help='微信密钥与配置目录，默认 ~/.wechat-cli')
+    common.add_argument('--demo', action='store_true', default=argparse.SUPPRESS, help='使用内置合成数据，不读取任何真实记录')
+
+    contacts = sub.add_parser('contacts', parents=[common], help='列出可分析的联系人')
     contacts.add_argument('-q', '--query', help='按备注名或昵称过滤')
     contacts.add_argument('--limit', type=int, default=50)
     contacts.set_defaults(func=cmd_contacts)
 
-    server = sub.add_parser('serve', help='启动本地网页分析工具')
+    server = sub.add_parser('serve', parents=[common], help='启动本地网页分析工具')
     server.add_argument('--host', default='127.0.0.1')
     server.add_argument('--port', type=int, default=8770)
     server.add_argument('--contact', help='启动后自动分析的联系人')
@@ -129,7 +134,7 @@ def main(argv=None) -> int:
     server.add_argument('--open', action='store_true', help='启动后自动打开浏览器')
     server.set_defaults(func=cmd_serve)
 
-    export = sub.add_parser('export', help='导出自包含的离线 HTML 报告')
+    export = sub.add_parser('export', parents=[common], help='导出自包含的离线 HTML 报告')
     export.add_argument('--contact', required=True)
     export.add_argument('--out', default='report')
     export.add_argument('--start')

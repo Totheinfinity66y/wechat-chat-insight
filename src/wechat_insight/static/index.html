@@ -3,68 +3,89 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>聊天记录行为分析</title>
+<title>Our Story · 聊天记录行为分析</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f3e6df'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23a35c55'%3E%E2%99%A1%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="hero">
+<header class="hero" id="top">
   <div class="wrap">
-    <p class="eyebrow">WeChat Chat Insight · 本地运行</p>
-    <h1>把一段聊天记录，拆成可核对的行为与用词</h1>
-    <p class="lede">日历热力图、逐日消息与 7 日均线、回复等待、会话结构、突发性、昼夜节律、语言相似度和按月词云。所有计算在本机完成，正文不会离开这台电脑。</p>
-    <div class="controls">
-      <div class="field">
-        <label for="contact">联系人（备注名或昵称）</label>
-        <input id="contact" list="contact-list" placeholder="输入备注名，例如 一鸿" autocomplete="off">
-        <datalist id="contact-list"></datalist>
-      </div>
-      <div class="field"><label for="start">开始日期（可选）</label><input type="date" id="start"></div>
-      <div class="field"><label for="end">结束日期（可选）</label><input type="date" id="end"></div>
-      <button class="primary" id="run">开始分析</button>
-      <span class="status" id="status"></span>
+    <div class="masthead">
+      <a class="brand" href="#top" aria-label="Our Story 首页"><span class="brand-mark" aria-hidden="true">♡</span><span>Our Story<small>WECHAT JOURNAL</small></span></a>
+      <span class="privacy"><span aria-hidden="true"></span> 私密 · 本地运行</span>
     </div>
+    <div class="hero-intro">
+      <div class="hero-copy">
+        <p class="eyebrow">THE STORY OF US <span>—</span> 01</p>
+        <h1>把日常写成<br><em>时间的诗。</em></h1>
+        <p class="lede">每一次问候、每一段对话，都是共同日常的一部分。在这里，沿着时间回看那些真实发生的交流。</p>
+        <p class="hero-range" id="hero-range">一份只属于你们的聊天记录</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 400 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="277" cy="96" r="80" fill="#ead7ce" opacity=".48"/><circle cx="204" cy="115" r="82" fill="#dbe5df" opacity=".62"/>
+          <path d="M14 175 C75 175 89 81 150 108 S223 178 266 104 S339 39 387 49" stroke="#6c9188" stroke-width="2" stroke-linecap="round"/>
+          <path d="M14 193 C78 210 112 153 154 151 S220 56 271 96 S335 148 387 49" stroke="#b77c89" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="387" cy="49" r="5" fill="#b77c89"/><circle cx="14" cy="175" r="4" fill="#6c9188"/><circle cx="14" cy="193" r="4" fill="#b77c89"/>
+          <path d="M310 27v18m-9-9h18M62 72v12m-6-6h12" stroke="#b8a183" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span>two voices, one timeline.</span>
+      </div>
+    </div>
+    <form class="controls" id="analysis-form">
+      <div class="filter-title"><span class="eyebrow">YOUR JOURNAL</span><strong>选择这段故事</strong></div>
+      <div class="field contact-field"><label for="contact">联系人</label><input type="text" id="contact" list="contact-list" placeholder="输入备注名或昵称" autocomplete="off"><datalist id="contact-list"></datalist></div>
+      <div class="field"><label for="start">开始日期 · 可选</label><input type="date" id="start"></div>
+      <div class="field"><label for="end">结束日期 · 可选</label><input type="date" id="end"></div>
+      <button class="primary" type="submit" id="run">开启故事 <span aria-hidden="true">→</span></button>
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+    </form>
   </div>
 </header>
+<nav class="chapter-nav" id="chapter-nav" aria-label="报告章节" hidden><div class="wrap nav-inner">
+  <a href="#sec-overview" class="nav-link">01 总览</a><a href="#sec-daily" class="nav-link">02 时间轨迹</a><a href="#sec-response" class="nav-link">03 双向交流</a><a href="#sec-burst" class="nav-link">04 日常节律</a><a href="#sec-language" class="nav-link">05 共同语言</a>
+</div></nav>
 
 <main class="wrap">
-  <div class="card empty" id="empty">输入联系人后开始分析。若用 <code>--demo</code> 启动，可直接点“开始分析”查看演示数据。</div>
+  <div class="card empty welcome" id="empty"><span class="welcome-mark" aria-hidden="true">✳</span><h2>故事，从这里开始。</h2><p>选择联系人与日期，打开属于你们的交流时间线。</p><small>使用 <code>--demo</code> 启动时，联系人填「演示好友」即可查看合成数据。</small></div>
 
   <div id="result" hidden>
     <section id="sec-overview">
-      <div class="section-head"><h2>总览</h2><span id="range-label"></span></div>
+      <div class="section-head chapter"><div><p class="eyebrow">01 / THE BIG PICTURE</p><h2>我们的故事，<em>从数字开始。</em></h2></div><span id="range-label"></span></div>
       <div class="kpis" id="kpis"></div>
+      <div class="card balance-card" id="story-balance"><div><p class="eyebrow">TWO VOICES</p><h3>双向的交流</h3><p class="caption">只统计能够归属双方的消息</p></div><div class="balance-content"><div class="balance-numbers"><div><span class="person-label me-label">我</span><strong id="balance-me">—</strong><small id="count-me"></small></div><div><span class="person-label peer-label">对方</span><strong id="balance-peer">—</strong><small id="count-peer"></small></div></div><div class="balance-track" role="img" id="balance-track" aria-label="双方消息比例"><div id="balance-me-bar"></div><div id="balance-peer-bar"></div></div><p class="caption" id="balance-index"></p></div></div>
       <div class="conclusions" id="overview-conclusions"></div>
       <p class="caption" id="notes"></p>
     </section>
 
     <section id="sec-daily">
-      <div class="section-head"><h2>逐日消息</h2><span>按真实日期间距排列，零消息日保留为空</span></div>
+      <div class="section-head chapter"><div><p class="eyebrow">02 / THROUGH TIME</p><h2>每一天，都有迹可循。</h2></div><span>按真实日期间距排列，保留零消息日</span></div>
       <div class="grid two">
         <div class="card">
-          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">日消息量折线</h3>
+          <h3>日消息量折线</h3>
           <div class="chart" id="chart-daily-line"></div>
         </div>
         <div class="card">
-          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">逐日柱状 + 7 日滚动均值</h3>
+          <h3>逐日柱状 + 7 日滚动均值</h3>
           <div class="chart" id="chart-daily-bar"></div>
         </div>
       </div>
     </section>
 
     <section id="sec-calendar">
-      <div class="section-head"><h2>日历热力图</h2><span>连续活跃与空档；日期越深表示消息越多</span></div>
-      <div class="card"><div id="chart-calendar" style="width:100%"></div></div>
+      <div class="section-head"><div><p class="eyebrow">THE DAYS WE SHARED</p><h2>相伴的日历</h2></div><span>颜色越深，表示当日消息越多</span></div>
+      <div class="card calendar-card"><div class="calendar-scroll"><div id="chart-calendar" style="width:100%"></div></div><p class="caption">仅展示所选观测区间内的记录；没有记录的区间不着色。</p></div>
     </section>
 
     <section id="sec-monthly">
-      <div class="section-head"><h2>跨月对比</h2><span>总量、活跃天数与活跃日强度</span></div>
+      <div class="section-head"><div><p class="eyebrow">MONTH BY MONTH</p><h2>时间的章节</h2></div><span>总量、活跃日与交流强度</span></div>
       <div class="grid two">
         <div class="card">
-          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">每月消息总量</h3>
+          <h3>每月消息总量</h3>
           <div class="chart" id="chart-monthly-total"></div>
         </div>
         <div class="card">
-          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">活跃日占比与活跃日日均</h3>
+          <h3>活跃日占比与活跃日日均</h3>
           <div class="chart" id="chart-monthly-avg"></div>
         </div>
       </div>
@@ -74,7 +95,7 @@
     </section>
 
     <section id="sec-peaks">
-      <div class="section-head"><h2>峰值日</h2><span>消息最多的五天与月度集中度</span></div>
+      <div class="section-head"><div><p class="eyebrow">LITTLE MILESTONES</p><h2>特别热闹的日子</h2></div><span>消息最多的五天与月度集中度</span></div>
       <div class="grid two">
         <div class="card"><table id="peak-table"></table></div>
         <div class="card" id="peak-notes"></div>
@@ -82,7 +103,7 @@
     </section>
 
     <section id="sec-response">
-      <div class="section-head"><h2>1 · 回复等待时间</h2><span>Kaplan–Meier，右删失处理观察截止</span></div>
+      <div class="section-head chapter"><div><p class="eyebrow">03 / THE WAY WE TALK</p><h2>等待与回应</h2></div><span>Kaplan–Meier · 右删失处理观察截止</span></div>
       <div class="card">
         <div class="chart tall" id="chart-km"></div>
         <p class="caption">横轴为等待分钟数（对数刻度）。两条曲线分别表示对方和我方在下一条消息到来前仍未接话的估计比例。</p>
@@ -92,13 +113,13 @@
     </section>
 
     <section id="sec-sessions">
-      <div class="section-head"><h2>2 · 会话发起与维持</h2><span>改变静默阈值做敏感性检查</span></div>
+      <div class="section-head"><div><p class="eyebrow">STARTING A CONVERSATION</p><h2>每一场对话的开始</h2></div><span>改变静默阈值做敏感性检查</span></div>
       <div class="card"><table id="session-table"></table></div>
       <div class="conclusions" id="session-conclusions" style="margin-top:16px"></div>
     </section>
 
     <section id="sec-burst">
-      <div class="section-head"><h2>3 · 突发性</h2><span>保留每小时消息量，打散小时内时刻的随机参照</span></div>
+      <div class="section-head chapter"><div><p class="eyebrow">04 / RHYTHMS</p><h2>交流的节奏</h2></div><span>保留每小时消息量，打散小时内时刻的随机参照</span></div>
       <div class="grid two">
         <div class="card"><div class="chart" id="chart-burst"></div></div>
         <div class="conclusions" id="burst-conclusions" style="align-self:start"></div>
@@ -106,7 +127,7 @@
     </section>
 
     <section id="sec-circadian">
-      <div class="section-head"><h2>4 · 昼夜节律与同步</h2><span>小时分布与星期 × 小时热力图</span></div>
+      <div class="section-head"><div><p class="eyebrow">A DAY IN OUR LIFE</p><h2>共同的日常时钟</h2></div><span>小时分布与星期 × 小时热力图</span></div>
       <div class="grid two">
         <div class="card"><div class="chart" id="chart-hourly"></div></div>
         <div class="card"><div class="chart tall" id="chart-weekday"></div></div>
@@ -115,18 +136,18 @@
     </section>
 
     <section id="sec-language">
-      <div class="section-head"><h2>5 · 语言风格与语义</h2><span>功能词风格、字面相似度、语义相似度与错配基线</span></div>
+      <div class="section-head chapter"><div><p class="eyebrow">05 / OUR WORDS</p><h2>逐渐熟悉的语言</h2></div><span>功能词风格、字面相似度、语义相似度与错配基线</span></div>
       <div class="card"><div class="chart tall" id="chart-language"></div></div>
       <div class="card" style="margin-top:16px"><table id="language-table"></table></div>
       <div class="conclusions" id="language-conclusions" style="margin-top:16px"></div>
     </section>
 
     <section id="sec-words">
-      <div class="section-head"><h2>词频与词云</h2><span>按月切分，虚词与真实姓名已剔除</span></div>
+      <div class="section-head"><div><p class="eyebrow">WORDS WE SHARE</p><h2>那些常说的话</h2></div><span>按月切分，虚词与真实姓名已剔除</span></div>
       <div class="conclusions" id="word-conclusions" style="margin-bottom:16px"></div>
       <div class="grid two">
         <div class="card">
-          <h3 style="margin:0 0 6px;font-size:14px;font-weight:500">高频词 Top 20</h3>
+          <h3>高频词 Top 20</h3>
           <div class="chart tall" id="chart-words"></div>
         </div>
         <div class="card">
@@ -141,7 +162,7 @@
 </main>
 
 <footer class="wrap">
-  本工具仅在本机读取微信 4.x 本地数据库，密钥与正文不写入磁盘、不上传网络。统计口径与局限见每节说明。
+  <div class="footer-brand"><span class="brand-mark" aria-hidden="true">♡</span><span>Our Story <small>WECHAT JOURNAL</small></span></div><p>本工具仅在本机读取微信 4.x 本地数据库，密钥与正文不写入磁盘、不上传网络。统计口径与局限见每节说明。聊天行为不等同于关系质量。</p><a href="#top">回到开头 ↑</a>
 </footer>
 
 <script src="/echarts.min.js"></script>

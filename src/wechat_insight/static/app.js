@@ -1,5 +1,5 @@
 /* Chat insight dashboard: renders ECharts from /api/analysis. */
-const COLORS = { me: '#1d6a89', peer: '#a35c33', ink: '#17252f', muted: '#5c6f7d', line: '#e3e9ed' };
+const COLORS = { me: '#557c73', peer: '#ad6879', ink: '#453d37', muted: '#786e66', line: '#eae2d9' };
 const charts = [];
 const $ = (id) => document.getElementById(id);
 const fmt = (value) => Number(value).toLocaleString('zh-CN');
@@ -10,10 +10,13 @@ function mount(id, option) {
   if (!dom) return null;
   dom.innerHTML = '';
   const chart = echarts.init(dom);
-  chart.setOption(Object.assign({
+  const defaults = {
+    color: [COLORS.me, COLORS.peer, '#b79b70', '#a59d93'],
     textStyle: { fontFamily: '"Microsoft YaHei","PingFang SC",sans-serif', color: COLORS.ink },
-    grid: { left: 52, right: 22, top: 34, bottom: 46, containLabel: true },
-  }, option));
+    tooltip: { backgroundColor: '#fffdfa', borderColor: COLORS.line, textStyle: { color: COLORS.ink }, confine: true },
+    grid: { left: 12, right: 20, top: 36, bottom: 24, containLabel: true },
+  };
+  chart.setOption({...defaults, ...option, tooltip: {...defaults.tooltip, ...option.tooltip}});
   charts.push(chart);
   return chart;
 }
@@ -23,7 +26,8 @@ function placeholder(id, text) {
   if (dom) dom.innerHTML = `<p class="empty">${text}</p>`;
 }
 
-window.addEventListener('resize', () => charts.forEach((chart) => chart.resize()));
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => charts.forEach(chart => chart.resize()), 100); });
 
 function table(target, head, rows, align) {
   const el = $(target);
@@ -65,16 +69,27 @@ function renderOverview(data) {
   const overview = data.overview;
   const peak = overview.peak || { date: '—', total: 0 };
   $('range-label').textContent = `${meta.first.slice(0, 10)} 至 ${meta.last.slice(0, 10)} · 共 ${meta.messages} 条消息`;
+  $('hero-range').textContent = `${meta.first.slice(0,10)} — ${meta.last.slice(0,10)}`;
   const cards = [
-    ['消息总数', fmt(meta.messages), `我 ${fmt(meta.me)} / 对方 ${fmt(meta.peer)}`],
-    ['活跃天数', `${overview.active_days}/${meta.days}`, '有消息的自然日'],
-    ['单日峰值', fmt(peak.total), peak.date],
-    ['最长连续活跃', `${overview.longest_active} 天`, '连续每天都有消息'],
-    ['最长空档', `${overview.longest_gap} 天`, overview.gap_start ? `${overview.gap_start} 起` : '—'],
-    ['纯文本消息', fmt(meta.text), `占 ${(100 * meta.text / Math.max(1, meta.messages)).toFixed(1)}%`],
+    ['Messages exchanged', '累计消息', fmt(meta.messages), `我 ${fmt(meta.me)} / 对方 ${fmt(meta.peer)}`, 'featured'],
+    ['Days of conversation', '活跃天数', `${overview.active_days}`, `共 ${meta.days} 个观测自然日`, ''],
+    ['Longest streak', '最长连续活跃', `${overview.longest_active}`, '天 · 连续每天都有消息', 'streak'],
+    ['Most active day', '单日峰值', fmt(peak.total), peak.date, ''],
+    ['Longest gap', '最长空档', `${overview.longest_gap} 天`, overview.gap_start ? `${overview.gap_start} 起` : '—', ''],
+    ['Text messages', '纯文本消息', fmt(meta.text), `占 ${(100 * meta.text / Math.max(1, meta.messages)).toFixed(1)}%`, ''],
   ];
-  $('kpis').innerHTML = cards.map(([label, value, hint]) =>
-    `<div class="kpi"><div class="label">${label}</div><div class="value">${value}</div><div class="hint">${hint}</div></div>`).join('');
+  $('kpis').innerHTML = cards.map(([en,label,value,hint,kind]) =>
+    `<div class="kpi ${kind}"><div class="kpi-en">${en}</div><div class="value">${value}</div><div class="label">${label}</div><div class="hint">${hint}</div></div>`).join('');
+  const attributed = Number(meta.me) + Number(meta.peer);
+  const share = attributed > 0 ? Number(meta.me) / attributed : null;
+  $('balance-me').textContent = share === null ? '—' : `${(share*100).toFixed(1)}%`;
+  $('balance-peer').textContent = share === null ? '—' : `${((1-share)*100).toFixed(1)}%`;
+  $('count-me').textContent = `${fmt(meta.me)} 条`;
+  $('count-peer').textContent = `${fmt(meta.peer)} 条`;
+  $('balance-me-bar').style.width = `${share === null ? 0 : share*100}%`;
+  $('balance-peer-bar').style.width = `${share === null ? 0 : (1-share)*100}%`;
+  $('balance-track').setAttribute('aria-label', share === null ? '无可归属的消息' : `我 ${(share*100).toFixed(1)}%，对方 ${((1-share)*100).toFixed(1)}%`);
+  $('balance-index').textContent = share === null ? '没有可归属的消息，无法计算平衡指数。' : `消息数量平衡指数 ${(1-2*Math.abs(share-.5)).toFixed(3)} · 仅衡量消息量，不代表情感投入。`;
   bullets('overview-conclusions', data.conclusions.overview);
   $('notes').innerHTML = (data.notes || []).join(' ');
 }
@@ -91,7 +106,7 @@ function renderDaily(data) {
     series: [{
       name: '日消息量', type: 'line', data: total, showSymbol: false, smooth: false,
       lineStyle: { width: 1.6, color: COLORS.me },
-      areaStyle: { color: 'rgba(29,106,137,0.10)' },
+      areaStyle: { color: 'rgba(85,124,115,0.12)' },
       markPoint: {
         symbolSize: 46,
         label: { fontSize: 10, color: '#fff' },
@@ -106,7 +121,7 @@ function renderDaily(data) {
     xAxis: baseTimeAxis(dates),
     yAxis: yAxis('条'),
     series: [
-      { name: '当日消息', type: 'bar', data: total, itemStyle: { color: '#b8d4e0' }, barMaxWidth: 10 },
+      { name: '当日消息', type: 'bar', data: total, itemStyle: { color: '#b7cbc2' }, barMaxWidth: 10 },
       { name: '7 日均值', type: 'line', data: rows.map((row) => row.ma7), showSymbol: false,
         lineStyle: { width: 2, color: COLORS.me } },
     ],
@@ -115,22 +130,28 @@ function renderDaily(data) {
 
 function renderCalendar(data) {
   const dom = $('chart-calendar');
+  if (!data.daily.length) { placeholder('chart-calendar', '没有可用的日期记录。'); return; }
   const first = data.daily[0].date.slice(0, 7);
   const last = data.daily[data.daily.length - 1].date.slice(0, 7);
   const days = data.daily.length;
   const weeks = Math.ceil((days + new Date(data.daily[0].date).getDay()) / 7);
-  const available = Math.max(320, (dom.clientWidth || 1050) - 120);
-  const cell = Math.max(7, Math.min(22, Math.floor(available / Math.max(1, weeks))));
+  const rangeStart = new Date(`${first}-01T00:00:00Z`);
+  const [yr,mo] = last.split('-').map(Number);
+  const rangeEnd = new Date(Date.UTC(yr,mo,0));
+  const fullWeeks = Math.ceil(((rangeEnd-rangeStart)/86400000+1+(rangeStart.getUTCDay()+6)%7)/7);
+  dom.style.minWidth = `${Math.max(320, fullWeeks*10+100)}px`;
+  const available = Math.max(240, (dom.clientWidth || 1050) - 100);
+  const cell = Math.max(7, Math.min(22, Math.floor(available / Math.max(1, fullWeeks))));
   const heights = 7 * cell + 54;
   const thresholds = [1, 10, 50, 150].filter((value) => value < Math.max(...data.daily.map((row) => row.total)));
-  const palette = ['#d5e5ec', '#a8cada', '#6ba3bb', '#2f7c9c', '#17566f'];
-  const pieces = [{ lte: 0, label: '0', color: '#e6eaed' }];
+  const palette = ['#e1eae3', '#c1d5c9', '#96b5a7', '#668e80', '#48766a'];
+  const pieces = [{ lte: 0, label: '0', color: '#ece5dc' }];
   let lower = 1;
   thresholds.forEach((upper, index) => {
     pieces.push({ min: lower, max: upper, label: `${lower}–${upper}`, color: palette[index] });
     lower = upper + 1;
   });
-  pieces.push({ min: lower, label: `${lower}+`, color: '#123f52' });
+  pieces.push({ min: lower, label: `${lower}+`, color: '#355d51' });
   dom.style.height = `${heights}px`;
   dom.innerHTML = '';
   const chart = echarts.init(dom);
@@ -181,7 +202,7 @@ function renderMonthly(data) {
       { name: '活跃日日均', type: 'bar', data: rows.map((row) => row.avg_active), barMaxWidth: 24,
         itemStyle: { color: COLORS.me, borderRadius: [4, 4, 0, 0] } },
       { name: '自然日日均', type: 'bar', data: rows.map((row) => row.avg_day), barMaxWidth: 24,
-        itemStyle: { color: '#c3dbe5', borderRadius: [4, 4, 0, 0] } },
+        itemStyle: { color: '#d8b8be', borderRadius: [4, 4, 0, 0] } },
     ],
   });
   table('monthly-table', ['月份', '消息总数', '我', '对方', '活跃天数', '活跃日日均', '单日峰值', '前五占比'],
@@ -209,7 +230,7 @@ function renderResponse(data) {
       step: 'end',
       showSymbol: false,
       data: [[0.1, 1], ...points],
-      lineStyle: { width: 2, color: index === 0 ? COLORS.me : COLORS.peer },
+      lineStyle: { width: 2, color: row.name === '我' || row.name === '我方' ? COLORS.me : (row.name === '对方' ? COLORS.peer : index === 0 ? COLORS.me : COLORS.peer) },
     };
   });
   mount('chart-km', {
@@ -246,7 +267,7 @@ function renderBurst(data) {
     yAxis: yAxis('随机次数'),
     series: [{
       type: 'bar', data: row.hist.map((item) => [item.x, item.n]),
-      itemStyle: { color: '#b8d4e0' }, barWidth: '82%',
+      itemStyle: { color: '#b7cbc2' }, barWidth: '82%',
       markLine: {
         symbol: 'none', label: { formatter: `观测 ${row.observed}`, color: COLORS.peer, fontSize: 11 },
         lineStyle: { color: COLORS.peer, width: 2 },
@@ -254,7 +275,7 @@ function renderBurst(data) {
       },
       markArea: {
         silent: true,
-        itemStyle: { color: 'rgba(29,106,137,0.08)' },
+        itemStyle: { color: 'rgba(85,124,115,0.10)' },
         label: { show: true, position: 'insideTop', color: COLORS.muted, fontSize: 10, formatter: '随机参照 95%' },
         data: [[{ xAxis: row.null_lo }, { xAxis: row.null_hi }]],
       },
@@ -273,7 +294,7 @@ function renderCircadian(data) {
     yAxis: yAxis('占该方总量 %'),
     series: [
       { name: '我', type: 'line', data: rows.map((row) => row.me_pct), showSymbol: false,
-        lineStyle: { width: 2, color: COLORS.me }, areaStyle: { color: 'rgba(29,106,137,0.08)' } },
+        lineStyle: { width: 2, color: COLORS.me }, areaStyle: { color: 'rgba(85,124,115,0.10)' } },
       { name: '对方', type: 'line', data: rows.map((row) => row.peer_pct), showSymbol: false,
         lineStyle: { width: 2, color: COLORS.peer, type: 'dashed' } },
     ],
@@ -289,7 +310,7 @@ function renderCircadian(data) {
     visualMap: { min: 0, max: Math.max(...data.circadian.heat.map((row) => row.avg), 1), calculable: false,
       orient: 'vertical', right: 4, top: 'center', itemWidth: 12, itemHeight: 100,
       textStyle: { color: COLORS.muted, fontSize: 11 },
-      inRange: { color: ['#f4f7f8', '#d7e7ee', '#a8cada', '#6ba3bb', '#2f7c9c'] } },
+      inRange: { color: ['#f7f2eb', '#e1eae3', '#c1d5c9', '#96b5a7', '#668e80'] } },
     series: [{ type: 'heatmap', data: values, itemStyle: { borderColor: '#fff', borderWidth: 1 } }],
   });
   bullets('circadian-conclusions', data.conclusions.circadian);
@@ -298,16 +319,17 @@ function renderCircadian(data) {
 function renderLanguage(data) {
   const block = data.language;
   if (!block.available) {
-    placeholder('chart-language', block.reason);
+    placeholder('chart-language', block.reason || '当前没有足够的语言分析数据。');
+    $('language-table').innerHTML = '';
     bullets('language-conclusions', data.conclusions.language);
     return;
   }
   const days = block.blocks.map((row) => `第 ${row.day} 天`);
   const series = [
     ['功能词风格', 'style', COLORS.me, 'solid'],
-    ['字面相似度', 'lexical', '#7aa7b9', 'dashed'],
+    ['字面相似度', 'lexical', '#95aaa0', 'dashed'],
     ['语义相似度', 'semantic', COLORS.peer, 'solid'],
-    ['语义错配基线', 'baseline', '#9aa7b1', 'dotted'],
+    ['语义错配基线', 'baseline', '#a39a90', 'dotted'],
   ].map(([name, key, color, type]) => ({
     name, type: 'line', data: block.blocks.map((row) => row[key]), showSymbol: true, symbolSize: 5,
     lineStyle: { width: name.includes('基线') ? 1.6 : 2, color, type },
@@ -329,6 +351,8 @@ function renderWords(data, contact, clouds) {
   const words = data.words;
   if (!words || !words.top || !words.top.length) {
     placeholder('chart-words', '没有可用正文，无法统计词频。');
+    ['word-table','emoji-note','clouds','month-word-table'].forEach(id => $(id).innerHTML = '');
+    bullets('word-conclusions', data.conclusions.words);
     return;
   }
   const top = words.top.slice(0, 20).reverse();
@@ -372,7 +396,7 @@ function buildCloudMap(data, contact) {
   map['全部'] = base;
   map['我'] = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=all&who=${encodeURIComponent('我')}`;
   map['对方'] = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=all&who=${encodeURIComponent('对方')}`;
-  (data.words.months || []).forEach((month) => {
+  (data.words?.months || []).forEach((month) => {
     map[month] = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=${month}&who=all`;
   });
   return map;
@@ -381,6 +405,7 @@ function buildCloudMap(data, contact) {
 function renderAll(data, contact, clouds) {
   $('empty').hidden = true;
   $('result').hidden = false;
+  $('chapter-nav').hidden = false;
   charts.splice(0).forEach((chart) => chart.dispose());
   const safe = (label, fn) => {
     try { fn(); } catch (error) { console.error(label, error); }
@@ -414,6 +439,7 @@ async function run() {
   const end = $('end').value;
   const status = $('status');
   if (!contact) { status.textContent = '请先填写联系人。'; return; }
+  if (start && end && start > end) { status.textContent = '开始日期不能晚于结束日期。'; return; }
   status.textContent = '正在解析本地数据库并计算…';
   $('run').disabled = true;
   try {
@@ -438,11 +464,13 @@ async function run() {
     $('contact').value = data.meta.contact || '';
     renderAll(data, data.meta.contact, clouds);
     $('status').textContent = `离线报告 · ${data.meta.messages} 条消息`;
+    $('analysis-form').addEventListener('submit', (event) => event.preventDefault());
+    $('run').disabled = true;
+    ['contact','start','end'].forEach(id => $(id).disabled = true);
     return;
   }
   loadContacts();
-  $('run').addEventListener('click', run);
-  $('contact').addEventListener('keydown', (event) => { if (event.key === 'Enter') run(); });
+  $('analysis-form').addEventListener('submit', (event) => { event.preventDefault(); run(); });
   const preset = new URLSearchParams(location.search).get('contact');
   if (preset) {
     $('contact').value = preset;

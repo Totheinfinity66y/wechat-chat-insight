@@ -79,23 +79,25 @@ def monthly_series(daily: list[dict]) -> list[dict]:
 def streaks(daily: list[dict]) -> dict:
     longest_active = longest_gap = 0
     active_run = gap_run = 0
-    gap_span = None
+    run_start = None
+    gap_start = gap_end = None
     for row in daily:
         if row['total'] > 0:
             active_run += 1
             gap_run = 0
+            run_start = None
             longest_active = max(longest_active, active_run)
         else:
             if gap_run == 0:
-                gap_span = row['date']
+                run_start = row['date']
             gap_run += 1
             active_run = 0
             if gap_run > longest_gap:
                 longest_gap = gap_run
-                longest_gap_end = row['date']
+                gap_start = run_start
+                gap_end = row['date']
     return {'longest_active': longest_active, 'longest_gap': longest_gap,
-            'gap_start': gap_span if longest_gap else None,
-            'gap_end': longest_gap_end if longest_gap else None}
+            'gap_start': gap_start, 'gap_end': gap_end}
 
 
 def km_curve(times: np.ndarray, events: np.ndarray, limit: int = 260) -> list[list[float]]:

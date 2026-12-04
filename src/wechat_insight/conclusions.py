@@ -24,10 +24,15 @@ def overview(payload: dict, words: dict) -> list[str]:
         f'日总量中位数为 {int(median(totals))} 条，{_pct(zero_share)} 的日期没有消息。'
     )
     if peak:
-        lines.append(
-            f'最忙的一天是 {peak["date"]}，共 {peak["total"]} 条，相当于中位日的 '
-            f'{peak["total"] / max(1, median(totals)):.1f} 倍。'
-        )
+        middle = median(totals)
+        if middle:
+            lines.append(
+                f'最忙的一天是 {peak["date"]}，共 {peak["total"]} 条，相当于中位日的 '
+                f'{peak["total"] / middle:.1f} 倍。'
+            )
+        else:
+            lines.append(f'最忙的一天是 {peak["date"]}，共 {peak["total"]} 条；'
+                         '一半以上的日期没有消息，中位日报文量为 0，不适合计算倍数。')
     if overview.get('busiest_month'):
         month = overview['busiest_month']
         lines.append(

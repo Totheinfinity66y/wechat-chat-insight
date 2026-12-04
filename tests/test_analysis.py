@@ -69,6 +69,27 @@ def test_language_blocks_are_chronological(bundle):
         assert len(block['medians']) == 4
 
 
+def test_streaks_report_the_longest_gap_not_the_last():
+    rows = [{'date': '2025-12-30', 'total': 2}, {'date': '2025-12-31', 'total': 1}] + \
+        [{'date': f'2026-01-0{day}', 'total': 0} for day in range(1, 4)] + \
+        [{'date': '2026-01-04', 'total': 3}] + [{'date': '2026-01-05', 'total': 0}]
+    result = analysis.streaks(rows)
+    assert result['longest_gap'] == 3
+    assert result['gap_start'] == '2026-01-01'
+    assert result['gap_end'] == '2026-01-03'
+
+
+def test_peak_ratio_skipped_when_median_is_zero():
+    payload = {'meta': {'days': 3, 'messages': 5, 'me': 3, 'peer': 2},
+               'daily': [{'date': '2026-01-01', 'total': 5}, {'date': '2026-01-02', 'total': 0},
+                         {'date': '2026-01-03', 'total': 0}],
+               'overview': {'peak': {'date': '2026-01-01', 'total': 5}, 'busiest_month': None,
+                            'longest_gap': 0, 'longest_active': 1, 'gap_start': None, 'gap_end': None}}
+    text = ' '.join(conclusions.overview(payload, {}))
+    assert '相当于中位日' not in text
+    assert '中位日报文量为 0' in text
+
+
 def test_conclusions_are_non_empty(bundle):
     for key in ('overview', 'response', 'sessions', 'burstiness', 'circadian', 'language'):
         assert bundle['conclusions'][key], key
