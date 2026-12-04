@@ -6,7 +6,8 @@ import urllib.request
 
 import pytest
 
-from wechat_insight import words
+from wechat_insight import config, report, words
+from wechat_insight.source import Source, SourceError
 from wechat_insight.server import serve
 
 
@@ -83,3 +84,70 @@ def test_unknown_contact_returns_error(server):
     with pytest.raises(urllib.error.HTTPError) as error:
         urllib.request.urlopen(request, timeout=30)
     assert error.value.code == 400
+
+
+def test_missing_profile_allows_startup_and_demo(tmp_path):
+    httpd = serve(profile=str(tmp_path / 'missing'), port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    base = f'http://127.0.0.1:{httpd.server_address[1]}'
+    try:
+        assert fetch(base + '/')[0] == 200
+        assert json.loads(fetch(base + '/api/setup')[1])['found'] is False
+        assert json.loads(fetch(base + '/api/setup?demo=1')[1])['demo'] is True
+        assert json.loads(fetch(base + '/api/contacts?demo=1')[1])['contacts'][0]['wxid'] == 'demo_contact'
+        assert json.loads(fetch(base + '/api/health')[1])['demo'] is False
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def test_explicit_profile_does_not_fall_back(tmp_path, monkeypatch):
+    (tmp_path / 'config.json').write_text(json.dumps({'db_dir': str(tmp_path)}), encoding='utf-8')
+    (tmp_path / 'all_keys.json').write_text('{}', encoding='utf-8')
+    monkeypatch.setenv(config.PROFILE_ENV, str(tmp_path))
+    assert config.discover()['found'] is True
+    assert config.discover(tmp_path / 'typo')['found'] is False
+    (tmp_path / 'config.json').write_text('{}', encoding='utf-8')
+    assert config.discover(tmp_path)['found'] is False
+
+
+def test_analysis_cloud_uses_the_same_filters(server):
+    query = urllib.parse.urlencode({'contact': 'demo_contact', 'start': '2020-01-01', 'end': '2030-12-31'})
+    _, body = fetch(f'{server}/api/analysis?{query}')
+    cloud = json.loads(body)['clouds']['全部']
+    assert urllib.parse.parse_qs(urllib.parse.urlparse(cloud).query) == {
+        'contact': ['demo_contact'], 'start': ['2020-01-01'], 'end': ['2030-12-31'], 'demo': ['1'],
+    }
+    if words.font_path():
+        assert fetch(server + cloud)[1].startswith(b'\x89PNG\r\n\x1a\n')
+
+
+def test_duplicate_contacts_require_an_id(monkeypatch):
+    contacts = [
+        {'wxid': 'wxid_1', 'label': '同名', 'nickname': '同名'},
+        {'wxid': 'wxid_2', 'label': '同名', 'nickname': '同名'},
+    ]
+    source = Source.__new__(Source)
+    monkeypatch.setattr(source, 'contacts', lambda: contacts)
+    with pytest.raises(SourceError, match='匹配多个'):
+        source.find('同名')
+    assert source.find('wxid_2') == contacts[1]
+
+
+def test_report_wordcloud_only_when_selected_and_available(monkeypatch):
+    def unavailable(frame):
+        calls.append(frame)
+        raise ValueError('no usable font')
+
+    calls = []
+    monkeypatch.setattr(words, 'cloud', unavailable)
+    frame = object()
+    bundle = {'frame': frame, 'words': {'top': [{'word': '测试'}]}}
+    assert 'window.__INSIGHT__=' in report.build_html(bundle, ['overview'])
+    assert calls == []
+    assert 'window.__INSIGHT__=' in report.build_html(bundle, ['words'])
+    assert calls == [frame]
+    bundle['words']['top'] = []
+    assert 'window.__INSIGHT__=' in report.build_html(bundle, ['words'])
+    assert calls == [frame]

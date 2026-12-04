@@ -69,6 +69,19 @@ def test_language_blocks_are_chronological(bundle):
         assert len(block['medians']) == 4
 
 
+def test_language_with_no_style_markers_uses_json_null():
+    import json
+    from wechat_insight import sample
+
+    frame = analysis.prepare(sample.frame())
+    frame['body'] = frame.sender.map({'我': '量子光谱现象', '对方': '量子纠缠实验'})
+    result = analysis.language(frame)
+    assert result['available']
+    assert result['medians'][0] == {'metric': '功能词风格', 'first': None, 'second': None, 'slope': None}
+    assert all(row['style'] is None for row in result['blocks'])
+    json.dumps(result, allow_nan=False)
+
+
 def test_streaks_report_the_longest_gap_not_the_last():
     rows = [{'date': '2025-12-30', 'total': 2}, {'date': '2025-12-31', 'total': 1}] + \
         [{'date': f'2026-01-0{day}', 'total': 0} for day in range(1, 4)] + \

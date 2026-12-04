@@ -205,11 +205,17 @@ class Source:
         if not query:
             raise SourceError('请提供联系人的备注名或昵称。')
         contacts = self.contacts()
-        exact = [c for c in contacts if query in (c['label'], c['nickname'], c['wxid'])]
-        partial = [c for c in contacts if query in c['label'] or query in c['nickname']]
-        matches = exact or partial
+        query_key = query.casefold()
+        for contact in contacts:
+            if query_key == contact['wxid'].casefold():
+                return contact
+        exact = [c for c in contacts if query_key in (c['label'].casefold(), c['nickname'].casefold())]
+        matches = exact or [c for c in contacts
+                            if query_key in c['label'].casefold() or query_key in c['nickname'].casefold()]
         if not matches:
             raise SourceError(f'没有找到匹配“{query}”的联系人。')
+        if len(matches) > 1:
+            raise SourceError(f'“{query}”匹配多个联系人，请从下拉列表选择，或输入完整微信 ID。')
         return matches[0]
 
     def _shards(self) -> list[str]:

@@ -36,26 +36,23 @@ def normalise(keys: list[str] | str | None) -> list[str]:
     return wanted or list(DEFAULT_SECTIONS)
 
 
-def clouds_for(frame) -> dict:
-    out = {}
-    for label, month, who in [('全部', 'all', 'all'), ('我', 'all', '我'), ('对方', 'all', '对方')]:
-        data = words.cloud(frame, month=month, who=who)
-        out[label] = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
-    for month in sorted(frame.date.dt.strftime('%Y-%m').unique()):
-        data = words.cloud(frame, month=month, who='all')
-        out[month] = 'data:image/png;base64,' + base64.b64encode(data).decode('ascii')
-    return out
-
-
 def build_html(bundle: dict, sections: list[str] | str | None = None, clouds: dict | None = None) -> str:
     keys = normalise(sections)
     payload = {key: value for key, value in bundle.items() if key != 'frame'}
-    clouds = clouds or clouds_for(bundle['frame'])
+    if clouds is None:
+        clouds = {}
+        if 'words' in keys and bundle['words']['top']:
+            try:
+                png = words.cloud(bundle['frame'])
+            except ValueError:
+                pass  # Counts remain available when the cloud has no usable font or tokens.
+            else:
+                clouds['全部'] = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
     html = (STATIC / 'index.html').read_text(encoding='utf-8')
     css = (STATIC / 'style.css').read_text(encoding='utf-8')
     echarts = (STATIC / 'echarts.min.js').read_text(encoding='utf-8')
     app = (STATIC / 'app.js').read_text(encoding='utf-8')
-    data = json.dumps({'data': payload, 'clouds': clouds}, ensure_ascii=False)
+    data = json.dumps({'data': payload, 'clouds': clouds}, ensure_ascii=False, allow_nan=False)
     data_script = (
         'window.__INSIGHT__=' + data + ';'
         + 'window.__REPORT_SECTIONS__=' + json.dumps(keys, ensure_ascii=False) + ';'

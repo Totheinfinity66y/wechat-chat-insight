@@ -148,9 +148,11 @@ def language(payload: dict) -> list[str]:
     medians = {row['metric']: row for row in data['medians']}
     style, lexical, semantic = medians['功能词风格'], medians['字串相似度'], medians['潜在语义相似度']
     excess = medians['语义减去错配基线']
+    first_style = style['first'] if style['first'] is not None else '无估计'
+    second_style = style['second'] if style['second'] is not None else '无估计'
     lines = [
         f'把聊天按 3 天一段切开，共有 {data["windows"]} 段、{data["messages"]:,} 条文字参与比较。'
-        f'前半段到后半段：说话习惯的接近程度 {style["first"]} → {style["second"]}，'
+        f'前半段到后半段：说话习惯的接近程度 {first_style} → {second_style}，'
         f'用词重合度 {lexical["first"]} → {lexical["second"]}，'
         f'话题接近程度 {semantic["first"]} → {semantic["second"]}。',
     ]
@@ -158,7 +160,7 @@ def language(payload: dict) -> list[str]:
         lines.append('话题更接近了，但用词反而没那么像——两个方向相反，说明“越聊越像”在这段记录里并不稳定。'
                      '而且话题接近很容易被“最近在聊同一件事”带偏。')
     elif semantic['second'] > semantic['first'] and lexical['second'] >= lexical['first']:
-        lines.append('三项都往上走，方向上符合“相处久了说话会变像”。但这段记录只有几个月，还需要更长时间才能确认。')
+        lines.append('话题相似度上升，用词重合度持平或上升。单靠这段记录还无法判断说话风格的长期变化。')
     else:
         lines.append('前后半段没有一起变高，这段记录还不足以说明“说话方式在靠近”。')
     lines.append(f'把两边错开一段时间再比，仍然多出来的那部分，每周变化是 {excess["slope"]:+.3f}。'

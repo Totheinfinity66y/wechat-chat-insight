@@ -6,7 +6,7 @@ import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
@@ -40,7 +40,7 @@ class State:
 
     def conversation(self, contact: str) -> Conversation:
         if self.demo:
-            names = {item['label'] for item in sample.contacts()}
+            names = {item[key] for item in sample.contacts() for key in ('label', 'wxid')}
             if contact not in names:
                 raise SourceError('演示模式只有“演示好友”可用，请改用本机数据。')
             return Conversation(wxid='demo_contact', remark='演示好友', nickname='演示好友',
@@ -117,32 +117,56 @@ class State:
 
 
 class Registry:
-    """One State per key folder, so the data source can change without restarting."""
+    """One analysis state per data source for this HTTP server."""
 
-    def __init__(self, demo: bool = False):
+    def __init__(self, demo: bool = False, profile: Profile | str | None = None):
         self.demo = demo
-        self._states: dict[str, State] = {}
+        self.profile = profile
+        self._states: dict[tuple, State] = {}
         self._lock = threading.Lock()
 
-    def state(self, profile_path: str | None) -> State:
-        key = 'demo' if self.demo else (profile_path or 'auto')
+    def setup(self, profile_path: str | None) -> dict:
+        if isinstance(self.profile, Profile) and not profile_path:
+            return {'found': True, 'profile': str(self.profile.root.resolve()),
+                    'db_dir': str(self.profile.db_dir), 'message': '已使用启动配置'}
+        return discover(profile_path or self.profile)
+
+    def state(self, profile_path: str | None, demo: bool = False) -> State:
+        if self.demo or demo:
+            key = ('demo',)
+            with self._lock:
+                if key not in self._states:
+                    self._states[key] = State(demo=True)
+                return self._states[key]
+
+        profile = self.profile if isinstance(self.profile, Profile) else None
+        path = profile_path or (profile.root if profile else self.profile)
+        if not path:
+            info = self.setup(None)
+            if not info['found']:
+                raise SourceError(info['message'])
+            path = info['profile']
+        root = Path(path).expanduser().resolve()
+        if profile is None or root != profile.root.resolve():
+            profile = load_profile(root)
+        key = (root, profile.db_dir)
         with self._lock:
-            if key not in self._states:
-                profile = None if self.demo else load_profile(profile_path)
-                self._states[key] = State(profile=profile, demo=self.demo)
-            return self._states[key]
+            state = self._states.get(key)
+            if state is None or state.profile != profile:
+                state = self._states[key] = State(profile=profile)
+            return state
 
 
 class Handler(BaseHTTPRequestHandler):
     registry: Registry
     server_version = 'WeChatInsight/0.2'
 
-    def log_message(self, fmt, *args):
-        if not self.path.startswith('/static/') and '/api/wordcloud' not in self.path:
-            super().log_message(fmt, *args)
+    def log_request(self, code='-', size='-'):
+        path = urlparse(self.path).path
+        self.log_message('%s %s %s', self.command, path, code)
 
     def _json(self, payload, status=HTTPStatus.OK):
-        body = json.dumps(payload, ensure_ascii=False, default=str).encode('utf-8')
+        body = json.dumps(payload, ensure_ascii=False, default=str, allow_nan=False).encode('utf-8')
         self.send_response(status)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
@@ -155,14 +179,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _static(self, name: str):
         target = (STATIC / name).resolve()
-        if not str(target).startswith(str(STATIC.resolve())) or not target.is_file():
+        if not target.is_relative_to(STATIC.resolve()) or not target.is_file():
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         data = target.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header('Content-Type', MIME.get(target.suffix, 'application/octet-stream'))
         self.send_header('Content-Length', str(len(data)))
-        self.send_header('Cache-Control', 'no-cache' if name == 'index.html' else 'max-age=86400')
+        self.send_header('Cache-Control', 'no-cache')
         self.end_headers()
         self.wfile.write(data)
 
@@ -170,42 +194,50 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
         path = parsed.path
+        profile = query.get('profile')
+        demo = self.registry.demo or query.get('demo') == '1'
         try:
             if path in ('/', '/index.html'):
                 return self._static('index.html')
             if path == '/api/health':
                 return self._json({'ok': True, 'demo': self.registry.demo})
             if path == '/api/setup':
-                if self.registry.demo:
-                    return self._json({'found': True, 'demo': True, 'profile': None,
-                                       'message': '演示模式：使用内置合成数据', 'checked': []})
-                return self._json(discover(query.get('profile') or None))
+                if demo:
+                    return self._json({'found': True, 'demo': True, 'demo_only': self.registry.demo,
+                                       'profile': None, 'message': '演示模式：使用内置合成数据', 'checked': []})
+                return self._json(self.registry.setup(profile))
             if path == '/api/contacts':
-                state = self.registry.state(query.get('profile'))
+                state = self.registry.state(profile, demo)
                 return self._json({'contacts': state.contacts(query.get('q', '').strip())})
             if path == '/api/sections':
                 return self._json({'sections': [{'key': key, 'label': label} for key, label in report.SECTIONS],
                                    'default': report.DEFAULT_SECTIONS})
             if path == '/api/analysis':
-                state = self.registry.state(query.get('profile'))
+                state = self.registry.state(profile, demo)
                 contact = query.get('contact', '')
                 bundle = state.bundle(contact, query.get('start'), query.get('end'))
                 payload = {key: value for key, value in bundle.items() if key != 'frame'}
-                payload['clouds'] = {'全部': f'/api/wordcloud?contact={quote(contact)}&month=all&who=all'}
+                cloud_query = {key: query[key] for key in ('start', 'end') if key in query}
+                if demo:
+                    cloud_query['demo'] = '1'
+                elif state.profile is not None:
+                    cloud_query['profile'] = str(state.profile.root.resolve())
+                cloud_query['contact'] = contact
+                payload['clouds'] = {'全部': '/api/wordcloud?' + urlencode(cloud_query)}
                 return self._json(payload)
             if path == '/api/wordcloud':
-                state = self.registry.state(query.get('profile'))
+                state = self.registry.state(profile, demo)
                 data = state.cloud(query.get('contact', ''), query.get('month', 'all'),
                                    query.get('who', 'all'), query.get('start'), query.get('end'))
                 self.send_response(HTTPStatus.OK)
                 self.send_header('Content-Type', 'image/png')
                 self.send_header('Content-Length', str(len(data)))
-                self.send_header('Cache-Control', 'max-age=600')
+                self.send_header('Cache-Control', 'no-store')
                 self.end_headers()
                 self.wfile.write(data)
                 return
             if path == '/api/report':
-                state = self.registry.state(query.get('profile'))
+                state = self.registry.state(profile, demo)
                 contact = query.get('contact', '')
                 html = state.html(contact, query.get('start'), query.get('end'), query.get('sections'))
                 body = html.encode('utf-8')
@@ -232,10 +264,9 @@ class Handler(BaseHTTPRequestHandler):
             self._error(f'分析失败：{type(error).__name__}: {error}', HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
-def serve(profile: Profile | None = None, demo: bool = False, host: str = '127.0.0.1',
+def serve(profile: Profile | str | None = None, demo: bool = False, host: str = '127.0.0.1',
           port: int = 8770) -> ThreadingHTTPServer:
-    Handler.registry = Registry(demo=demo)
-    if profile is not None and not demo:
-        Handler.registry._states['auto'] = State(profile=profile, demo=False)
-    httpd = ThreadingHTTPServer((host, port), Handler)
-    return httpd
+    class LocalHandler(Handler):
+        registry = Registry(demo=demo, profile=profile)
+
+    return ThreadingHTTPServer((host, port), LocalHandler)

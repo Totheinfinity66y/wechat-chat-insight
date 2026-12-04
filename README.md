@@ -8,11 +8,13 @@
 
 ## 三步出报告
 
-1. **打开工具**：`wechat-insight serve --open`
-2. **选人**：页面顶部会自动找到本机微信数据；在输入框敲关键词（比如“一鸿”），从下拉里选人
-3. **勾图、下载**：勾上想看的章节，点“生成并下载报告”，得到一个能直接打开、也能打印成 PDF 的 HTML
+1. **打开工具**：拿到 [Windows 便携版 EXE](#windows-便携版-exe) 后直接双击。从源码运行时，可双击 `启动聊天小站.bat`，或执行 `wechat-insight serve --open`。启动窗口会显示本机网址并自动打开浏览器，关闭窗口即可停止服务。
+2. **选人和日期**：在下拉列表选择联系人，按需填写日期，再点「查看记录」。
+3. **下载报告**：分析完成后勾选章节。下载的 HTML 可离线打开，也可通过浏览器打印成 PDF。
 
-不想接真实数据时：`wechat-insight serve --demo --open`，联系人填「演示好友」。
+点页面上的「查看演示」即可试用合成数据。也可运行 `wechat-insight serve --demo --open`。
+
+Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGHT_PYTHON` 指定的解释器、项目 `.venv`、已激活的 Conda 环境、`analysis` 环境和现有 WorkBuddy Python。所选环境须具备项目的运行依赖。
 
 ## 页面上有什么
 
@@ -36,7 +38,7 @@
 ## 命令行
 
 ```bash
-pip install wechat_chat_insight-0.2.0-py3-none-any.whl
+pip install wechat_chat_insight-0.2.1-py3-none-any.whl
 
 wechat-insight serve --open                          # 网页工具，自动找密钥
 wechat-insight serve --demo --open                   # 合成数据
@@ -59,6 +61,14 @@ wechat-insight export --contact 一鸿 --sections overview,daily,words
 - “回消息”只表示对方又发了消息，不代表读到了或回了同一件事。
 - 词频和“说话方式接近程度”会被“最近在聊同一件事”带偏，不能当成感情好坏的证据。
 - 样本只有一段关系、几个月，结论是描述，不是因果。
+
+## Windows 便携版 EXE
+
+将 `ChatJournal-*-windows-x64.exe` 发给其他 Windows x64 用户即可使用。双击会启动本地服务并打开默认浏览器。首次启动会把内置运行时解包到当前用户的 `%LOCALAPPDATA%\ChatJournal\runtimes`，需要对该目录有写入权限。
+
+收到 EXE 后可点击「查看演示」立即试用。使用自己的微信记录时，需提供本人已有的 `config.json`、`all_keys.json` 和对应本机数据库。分发文件只包含程序、运行时与合成演示数据。关闭启动窗口即可停止服务。
+
+如需从源码重建，在装有项目依赖和 `packaging` 的完整 Windows x64 Python 3.11+ 环境中运行 `python packaging/build_windows.py`。构建使用 Windows .NET Framework 的 C# 编译器，默认从 Windows 系统目录收集 x64 Microsoft C++ 运行库，也可以用 `--vc-runtime` 指定其目录。构建结果默认输出到 `dist/` 并打印 SHA-256。
 
 ## 开发
 

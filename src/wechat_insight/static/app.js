@@ -298,33 +298,37 @@ function renderWordChart(data){
  const a=top.map(r=>rate?1000*r.me/den[0]:Number(r.me)),b=top.map(r=>rate?1000*r.peer/den[1]:Number(r.peer)),lim=Math.max(1,...a,...b);
  mount('chart-words',{legend:{top:0},grid:{left:26,right:26,top:42,bottom:28,containLabel:true},tooltip:{trigger:'axis',formatter:items=>`${escapeHTML(items[0]?.axisValue)}<br>${items.map(i=>`${i.marker}${i.seriesName}：${Math.abs(i.value).toFixed(rate?2:0)}`).join('<br>')}`},xAxis:{type:'value',min:-lim,max:lim,axisLabel:{color:COLORS.muted,formatter:v=>Math.abs(v)},splitLine:{lineStyle:{color:COLORS.line}}},yAxis:{type:'category',data:top.map(r=>r.word),axisLabel:{color:COLORS.ink,width:80,overflow:'truncate'},axisTick:{show:false},axisLine:{show:false}},series:[{name:'我',type:'bar',stack:'mirror',data:a.map(v=>-v),barMaxWidth:15,itemStyle:{color:COLORS.me,borderRadius:[4,0,0,4]}},{name:'对方',type:'bar',stack:'mirror',data:b,barMaxWidth:15,itemStyle:{color:COLORS.peer,borderRadius:[0,4,4,0]}}]});
 }
-function renderWords(data,contact,clouds){
+function renderWords(data,clouds){
  const words=data.words;renderWordChart(data);
  if(!words?.top?.length){['word-table','emoji-note','clouds','month-word-table'].forEach(id=>$(id).innerHTML='');bullets('word-conclusions',data.conclusions.words);return;}
  table('word-table',['词','次数','出现消息数','我 / 对方'],words.top.map(r=>[r.word,fmt(r.count),fmt(r.messages),`${r.me} / ${r.peer}`]));
  $('emoji-note').textContent=words.emoji?.length?`方括号表情共 ${words.emoji_total} 个，最常见：${words.emoji.slice(0,6).map(r=>`${r.name} ${r.count}`).join('、')}。`:'没有方括号表情记录。';
  bullets('word-conclusions',data.conclusions.words);
- const target=$('clouds');target.replaceChildren();const url=clouds?.['全部'];if(url){const card=document.createElement('div');card.className='cloud';const h=document.createElement('h3');h.textContent='总体词云 · 词汇印象';const img=document.createElement('img');img.alt='总体词云';img.loading='eager';img.src=url;card.append(h,img);target.append(card);}
+ const target = $('clouds');
+ target.replaceChildren();
+ const url = clouds?.['全部'];
+ if (url) {
+   const card = document.createElement('div');
+   card.className = 'cloud';
+   const heading = document.createElement('h3');
+   heading.textContent = '总体词云';
+   const image = document.createElement('img');
+   image.alt = '总体词云';
+   image.loading = 'lazy';
+   image.addEventListener('error', () => {
+     const message = document.createElement('p');
+     message.className = 'caption cloud-message';
+     message.textContent = '词云暂时无法加载，仍可查看上方词频。';
+     image.replaceWith(message);
+   });
+   image.src = url;
+   card.append(heading, image);
+   target.append(card);
+ }
  table('month-word-table',['月份','文本条数','有效词次','高频词'],(words.months||[]).map(m=>{const r=words.per_month[m];return [m,fmt(r.messages),fmt(r.tokens),r.top.slice(0,6).map(i=>`${i.word}(${i.count})`).join('、')];}));
 }
 
-function buildCloudMap(data, contact) {
-  const map = {};
-  const range = new URLSearchParams();
-  if ($('start').value) range.set('start', $('start').value);
-  if ($('end').value) range.set('end', $('end').value);
-  const suffix = range.toString() ? `&${range}` : '';
-  const base = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=all&who=all${suffix}`;
-  map['全部'] = base;
-  map['我'] = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=all&who=${encodeURIComponent('我')}${suffix}`;
-  map['对方'] = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=all&who=${encodeURIComponent('对方')}`;
-  (data.words?.months || []).forEach((month) => {
-    map[month] = `/api/wordcloud?contact=${encodeURIComponent(contact)}&month=${month}&who=all`;
-  });
-  return map;
-}
-
-function renderAll(data, contact, clouds) {
+function renderAll(data, clouds) {
   currentData=data; calendarPage=0; selectedDay=null; dateNotes.clear();
   $('calendar-detail').textContent='选择日期查看消息明细。';$('note-form').hidden=true;
   Object.assign(modes,{river:'raw',calendar:'month',month:'avg',km:'cdf',session:'init',hour:'polar',word:'raw'});
@@ -348,45 +352,9 @@ function renderAll(data, contact, clouds) {
   safe('circadian', () => renderCircadian(data));
   safe('landscape', () => renderLandscape(data));
   safe('language', () => renderLanguage(data));
-  safe('words', () => renderWords(data, contact, clouds || buildCloudMap(data, contact)));
+  safe('words', () => renderWords(data, clouds));
   return failures;
 }
-
-async function loadContacts() {
-  try {
-    const response = await fetch('/api/contacts');
-    if (!response.ok) return;
-    const body = await response.json();
-    $('contact-list').innerHTML = body.contacts
-      .slice(0, 40).map((item) => `<option value="${escapeHTML(item.label)}"></option>`).join('');
-  } catch (error) { /* contact list is optional */ }
-}
-
-async function run() {
-  const contact = $('contact').value.trim();
-  const start = $('start').value;
-  const end = $('end').value;
-  const status = $('status');
-  if (!contact) { status.textContent = '请先填写联系人。'; return; }
-  if (start && end && start > end) { status.textContent = '开始日期不能晚于结束日期。'; return; }
-  status.textContent = '正在解析本地数据库并计算…';
-  $('run').disabled = true;
-  try {
-    const params = new URLSearchParams({ contact });
-    if (start) params.set('start', start);
-    if (end) params.set('end', end);
-    const response = await fetch(`/api/analysis?${params}`);
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || '分析失败');
-    const failures=renderAll(body, contact);
-    status.textContent = `完成 · ${body.meta.messages} 条消息 · ${body.meta.source}${failures.length?' · 未渲染：'+failures.join('、'):''}`;
-  } catch (error) {
-    status.textContent = error.message;
-  } finally {
-    $('run').disabled = false;
-  }
-}
-
 
 const rerenders={river:renderRiver,calendar:renderCalendar,month:renderMonthlyChart,km:renderKM,session:renderSessionChart,hour:renderHourly,word:renderWordChart};
 Object.entries(rerenders).forEach(([key,render])=>document.querySelectorAll(`[data-${key}]`).forEach(b=>b.addEventListener('click',()=>{if(!currentData||b.disabled)return;modes[key]=b.dataset[key];document.querySelectorAll(`[data-${key}]`).forEach(x=>x.setAttribute('aria-pressed',String(x===b)));if(key==='calendar')calendarPage=0;render(currentData);}))); 
@@ -395,220 +363,398 @@ $('calendar-next').addEventListener('click',()=>{if(currentData){calendarPage++;
 $('calendar-months').addEventListener('click',e=>{const b=e.target.closest('.day-cell');if(b)chooseDay(b.dataset.date);});
 $('note-form').addEventListener('submit',e=>{e.preventDefault();if(!selectedDay)return;const note=$('day-note').value.trim();if(note)dateNotes.set(selectedDay,note);else dateNotes.delete(selectedDay);chooseDay(selectedDay);if(modes.calendar==='month')renderCalendar(currentData);});
 document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{if(!d.open)return;requestAnimationFrame(()=>{for(const [id,option] of [...deferred])if(d.contains($(id)))mount(id,option);charts.forEach(c=>{if(d.contains(c.getDom()))c.resize();});});}));
-(function boot() {
-  if (window.__INSIGHT__) {
-    const { data, clouds } = window.__INSIGHT__;
-    $('contact').value = data.meta.contact || '';
-    const failures=renderAll(data, data.meta.contact, clouds);
-    $('status').textContent = `离线报告 · ${data.meta.messages} 条消息${failures.length?' · 未渲染：'+failures.join('、'):''}`;
-    $('analysis-form').addEventListener('submit', (event) => event.preventDefault());
-    $('run').disabled = true;
-    ['contact','start','end'].forEach(id => $(id).disabled = true);
-    return;
+function bootOffline({ data, clouds }) {
+  $('setup-bar').remove();
+  $('analysis-form').remove();
+  $('report-panel').remove();
+  const failures = renderAll(data, clouds);
+  if (failures.length) {
+    const message = document.createElement('p');
+    message.className = 'caption';
+    message.textContent = '部分图表无法显示：' + failures.join('、');
+    $('result').prepend(message);
   }
-  loadContacts();
-  $('analysis-form').addEventListener('submit', (event) => { event.preventDefault(); run(); });
-  const preset = new URLSearchParams(location.search).get('contact');
-  if (preset) {
-    $('contact').value = preset;
-    const start = new URLSearchParams(location.search).get('start');
-    const end = new URLSearchParams(location.search).get('end');
-    if (start) $('start').value = start;
-    if (end) $('end').value = end;
-    run();
-  }
-})();
 
-/* ---------- 数据源发现、联系人联想、按章节生成报告 ---------- */
-(function () {
-  const el = (id) => document.getElementById(id);
+  const keys = window.__REPORT_SECTIONS__;
+  if (!Array.isArray(keys) || !keys.length) return;
+  document.querySelectorAll('#result > section').forEach((section) => {
+    const key = section.id === 'appendix' ? 'appendix' : section.id.replace(/^sec-/, '');
+    if (!keys.includes(key)) section.remove();
+  });
+  document.querySelectorAll('#chapter-nav a').forEach((link) => {
+    if (!$(link.hash.slice(1))) link.remove();
+  });
+  if (!$('chapter-nav').querySelector('a')) $('chapter-nav').hidden = true;
+}
+
+async function request(url) {
+  const response = await fetch(url);
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}));
+    throw new Error(error.error || `本地服务返回错误（${response.status}）。`);
+  }
+  return response;
+}
+
+async function getJSON(url) {
+  return (await request(url)).json();
+}
+
+function bootLive() {
   const params = new URLSearchParams(location.search);
-  const state = { profile: params.get('profile') || null, sections: [], timer: null };
+  const previewMode = params.get('demo') === '1';
+  const input = $('contact');
+  const suggestions = $('contact-suggest');
+  const form = $('analysis-form');
+  const run = $('run');
+  const status = $('status');
+  const setupForm = $('setup-form');
+  const profilePath = $('profile-path');
+  const reportPanel = $('report-panel');
+  const reportButton = $('make-report');
+  const reportStatus = $('report-status');
+  let profile = null;
+  let sourceReady = false;
+  let checkingSource = false;
+  let analysing = false;
+  let selected = null;
+  let completed = null;
+  let sectionRequest = null;
+  let timer;
+  let searchVersion = 0;
+  let options = [];
+  let active = -1;
 
-  document.documentElement.classList.add('js-ready');
+  function api(path, query = new URLSearchParams()) {
+    if (profile) query.set('profile', profile);
+    if (previewMode) query.set('demo', '1');
+    return '/api/' + path + (query.size ? '?' + query : '');
+  }
 
-  /* 1. 离线报告：隐藏数据源与报告面板，并按勾选裁剪章节 */
-  if (window.__INSIGHT__) {
-    el('setup-bar')?.remove();
-    el('report-panel')?.remove();
-    const keys = window.__REPORT_SECTIONS__;
-    if (Array.isArray(keys) && keys.length) {
-      setTimeout(() => {
-        document.querySelectorAll('main section[id]').forEach((section) => {
-          const key = section.id === 'appendix' ? 'appendix' : section.id.replace(/^sec-/, '');
-          if (!keys.includes(key)) section.remove();
-        });
-        document.querySelectorAll('#chapter-nav .nav-link').forEach((link) => {
-          const target = (link.getAttribute('href') || '').replace('#', '');
-          if (target && !document.getElementById(target)) link.remove();
-        });
-      }, 0);
+  function updateControls() {
+    run.disabled = checkingSource || !sourceReady || analysing;
+    input.disabled = checkingSource || !sourceReady;
+    $('setup-rescan').disabled = checkingSource || analysing;
+    $('setup-manual').disabled = checkingSource || analysing;
+    $('setup-apply').disabled = checkingSource || analysing;
+  }
+
+  function closeSuggestions() {
+    clearTimeout(timer);
+    searchVersion++;
+    options = [];
+    active = -1;
+    suggestions.replaceChildren();
+    suggestions.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function showSuggestions(items, message) {
+    options = items;
+    active = -1;
+    input.removeAttribute('aria-activedescendant');
+    suggestions.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement('p');
+      empty.className = 's-empty';
+      empty.textContent = message;
+      suggestions.append(empty);
     }
-    return;
+    items.forEach((item, index) => {
+      const option = document.createElement('div');
+      option.id = `contact-option-${index}`;
+      option.dataset.index = index;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      const name = document.createElement('span');
+      name.className = 's-remark';
+      name.textContent = item.label;
+      option.append(name);
+      const sameName = items.some((other) => other !== item && other.label === item.label);
+      const details = [
+        item.nickname !== item.label ? item.nickname : '',
+        sameName ? item.wxid : '',
+      ].filter(Boolean);
+      if (details.length) {
+        const detail = document.createElement('span');
+        detail.className = 's-nick';
+        detail.textContent = details.join(' · ');
+        option.append(detail);
+      }
+      suggestions.append(option);
+    });
+    suggestions.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
   }
 
-  /* 2. 所有 API 请求自动带上当前数据源 */
-  const rawFetch = window.fetch.bind(window);
-  window.fetch = (input, init) => {
-    let url = typeof input === 'string' ? input : input.url;
-    if (state.profile && url.startsWith('/api/') && !url.includes('profile=')) {
-      url += (url.includes('?') ? '&' : '?') + 'profile=' + encodeURIComponent(state.profile);
+  async function searchContacts(value, version) {
+    try {
+      const query = new URLSearchParams({ q: value });
+      const data = await getJSON(api('contacts', query));
+      if (version === searchVersion) {
+        showSuggestions(data.contacts.slice(0, 8), '没有匹配的联系人。');
+      }
+    } catch (error) {
+      if (version === searchVersion) showSuggestions([], error.message);
     }
-    return rawFetch(url, init);
-  };
-
-  /* 3. 数据源状态 */
-  function paintSetup(info) {
-    const bar = el('setup-bar');
-    if (!bar) return;
-    bar.classList.toggle('ok', !!info.found);
-    bar.classList.toggle('warn', !info.found);
-    el('setup-title').textContent = info.found
-      ? (info.demo ? '演示模式：使用内置合成数据' : '已找到本机微信数据')
-      : '没有找到可用的聊天数据';
-    const detail = info.found
-      ? [info.profile, info.db_dir].filter(Boolean).join(' · ')
-      : (info.message || '请手动指定密钥目录');
-    el('setup-detail').textContent = detail.length > 110 ? detail.slice(0, 108) + '…' : detail;
-    if (!info.found) el('setup-form').hidden = false;
   }
 
-  async function scan(profile) {
-    const query = profile ? '?profile=' + encodeURIComponent(profile) : '';
-    const response = await rawFetch('/api/setup' + query);
-    return response.json();
+  function selectContact(index) {
+    selected = options[index];
+    input.value = selected.label;
+    closeSuggestions();
+    noteFilterChange();
   }
 
-  scan(state.profile).then((info) => {
-    if (!state.profile && info.profile) state.profile = info.profile;
-    paintSetup(info);
-  }).catch(() => paintSetup({ found: false, message: '无法连接到本地服务' }));
+  function scheduleSearch() {
+    selected = null;
+    closeSuggestions();
+    noteFilterChange();
+    const version = searchVersion;
+    if (sourceReady) timer = setTimeout(() => searchContacts(input.value.trim(), version), 180);
+  }
 
-  el('setup-rescan')?.addEventListener('click', async () => {
-    el('setup-title').textContent = '正在重新查找…';
-    try { paintSetup(await scan(state.profile)); }
-    catch { paintSetup({ found: false, message: '查找失败，请手动指定目录' }); }
+  input.addEventListener('input', (event) => { if (!event.isComposing) scheduleSearch(); });
+  input.addEventListener('compositionend', scheduleSearch);
+  input.addEventListener('focus', () => {
+    if (sourceReady && !input.value) scheduleSearch();
   });
-
-  el('setup-manual')?.addEventListener('click', () => {
-    const form = el('setup-form');
-    form.hidden = !form.hidden;
-    if (!form.hidden) el('profile-path').focus();
+  input.addEventListener('blur', closeSuggestions);
+  suggestions.addEventListener('pointerdown', (event) => event.preventDefault());
+  suggestions.addEventListener('click', (event) => {
+    const option = event.target.closest('[data-index]');
+    if (option) selectContact(Number(option.dataset.index));
   });
-
-  el('setup-form')?.addEventListener('submit', async (event) => {
+  input.addEventListener('keydown', (event) => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') closeSuggestions();
+    if (event.key === 'Enter' && active >= 0) {
+      event.preventDefault();
+      selectContact(active);
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
     event.preventDefault();
-    const path = el('profile-path').value.trim();
-    if (!path) return;
-    const info = await scan(path).catch(() => null);
-    if (info?.found) {
-      const next = new URL(location.href);
-      next.searchParams.set('profile', path);
-      const contact = el('contact')?.value.trim();
-      if (contact) next.searchParams.set('contact', contact);
-      location.href = next.toString();
-    } else {
-      paintSetup({ found: false, message: info?.message || '这个目录里没有 config.json 与 all_keys.json' });
+    if (!options.length) {
+      scheduleSearch();
+      return;
     }
+    if (active >= 0) suggestions.children[active].setAttribute('aria-selected', 'false');
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    active = active < 0 ? (direction > 0 ? 0 : options.length - 1)
+      : (active + direction + options.length) % options.length;
+    const option = suggestions.children[active];
+    option.setAttribute('aria-selected', 'true');
+    input.setAttribute('aria-activedescendant', option.id);
+    option.scrollIntoView({ block: 'nearest' });
   });
 
-  /* 4. 联系人关键词联想 */
-  const input = el('contact');
-  const box = el('contact-suggest');
-  if (input && box) {
-    const close = () => { box.hidden = true; box.innerHTML = ''; };
-    input.addEventListener('input', () => {
-      clearTimeout(state.timer);
-      const value = input.value.trim();
-      if (!value) return close();
-      state.timer = setTimeout(async () => {
-        try {
-          const data = await (await fetch('/api/contacts?q=' + encodeURIComponent(value))).json();
-          const items = (data.contacts || []).slice(0, 8);
-          if (!items.length) { box.innerHTML = '<div class="s-empty">没有匹配的联系人</div>'; box.hidden = false; return; }
-          box.innerHTML = items.map((item) => {
-            const nick = item.nickname && item.nickname !== item.label ? `<span class="s-nick">${item.nickname}</span>` : '';
-            return `<button type="button" role="option" data-label="${encodeURIComponent(item.label)}"><span class="s-remark">${item.label}</span>${nick}</button>`;
-          }).join('');
-          box.hidden = false;
-        } catch { close(); }
-      }, 220);
-    });
-    box.addEventListener('click', (event) => {
-      const button = event.target.closest('button[data-label]');
-      if (!button) return;
-      input.value = decodeURIComponent(button.dataset.label);
-      close();
-      el('analysis-form')?.requestSubmit();
-    });
-    input.addEventListener('keydown', (event) => { if (event.key === 'Escape') close(); });
-    document.addEventListener('click', (event) => {
-      if (!box.contains(event.target) && event.target !== input) close();
-    });
+  function resetResults() {
+    currentData = null;
+    completed = null;
+    charts.splice(0).forEach((chart) => chart.dispose());
+    deferred.clear();
+    $('hero-range').textContent = '';
+    $('chapter-nav').hidden = true;
+    $('result').hidden = true;
+    reportPanel.hidden = true;
+    reportStatus.textContent = '';
+    $('empty').hidden = false;
+    status.textContent = '';
   }
 
-  /* 5. 报告章节勾选与下载 */
-  async function buildReportPanel() {
-    const panel = el('report-panel');
-    if (!panel || state.sections.length) return;
+  function paintSetup(info) {
+    $('setup-bar').classList.toggle('ok', info.found);
+    $('setup-bar').classList.toggle('warn', !info.found);
+    $('setup-title').textContent = info.demo ? '正在使用演示数据'
+      : info.found ? '本机微信数据已配置' : '请配置微信数据源';
+    $('setup-detail').textContent = info.demo ? '演示使用内置的合成对话。'
+      : (info.profile || info.message);
+    $('setup-demo').hidden = info.demo_only === true;
+    $('setup-demo').textContent = previewMode ? '返回本机数据' : '查看演示';
+    $('setup-demo').href = previewMode ? '/' : '/?demo=1';
+    $('setup-rescan').hidden = !!info.demo;
+    $('setup-manual').hidden = !!info.demo;
+    setupForm.hidden = info.found;
+  }
+
+  async function setup(path, { initial = false, auto = false } = {}) {
+    checkingSource = true;
+    updateControls();
+    closeSuggestions();
+    $('setup-title').textContent = '正在查找数据源…';
     try {
-      const data = await (await fetch('/api/sections')).json();
-      state.sections = data.sections;
-      el('report-options').innerHTML = data.sections.map((item, index) =>
-        `<label><input type="checkbox" value="${item.key}" ${index < data.sections.length ? 'checked' : ''}>${item.label}</label>`).join('');
-    } catch { return; }
-    panel.hidden = false;
+      const query = new URLSearchParams();
+      if (path) query.set('profile', path);
+      if (previewMode) query.set('demo', '1');
+      const info = await getJSON('/api/setup?' + query);
+      const nextProfile = info.profile || null;
+      if (nextProfile !== profile || sourceReady !== !!info.found) {
+        resetResults();
+        if (!initial) input.value = '';
+        selected = null;
+      }
+      sourceReady = !!info.found;
+      profile = nextProfile;
+      paintSetup(info);
+      if (auto && nextProfile) profilePath.value = nextProfile;
+      if (initial && info.demo && !input.value) input.value = '演示好友';
+    } catch (error) {
+      $('setup-title').textContent = '无法检查数据源';
+      $('setup-detail').textContent = error.message;
+      $('setup-bar').classList.add('warn');
+      $('setup-bar').classList.remove('ok');
+    } finally {
+      checkingSource = false;
+      updateControls();
+    }
   }
 
-  function chosen() {
-    return Array.from(document.querySelectorAll('#report-options input:checked')).map((item) => item.value);
+  $('setup-rescan').addEventListener('click', () => setup(null, { auto: true }));
+  $('setup-manual').addEventListener('click', () => {
+    setupForm.hidden = !setupForm.hidden;
+    if (!setupForm.hidden) profilePath.focus();
+  });
+  setupForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const path = profilePath.value.trim().replace(/^"(.*)"$/, '$1');
+    if (path) setup(path);
+  });
+
+  function filters() {
+    return {
+      contact: selected?.wxid || input.value.trim(),
+      start: $('start').value,
+      end: $('end').value,
+    };
   }
 
-  el('select-all')?.addEventListener('click', () => {
-    document.querySelectorAll('#report-options input').forEach((item) => { item.checked = true; });
-  });
-  el('select-none')?.addEventListener('click', () => {
-    document.querySelectorAll('#report-options input').forEach((item) => { item.checked = false; });
-  });
+  function noteFilterChange() {
+    if (analysing) return;
+    const next = filters();
+    const draft = completed && Object.keys(next).some((key) => next[key] !== completed.filters[key]);
+    status.textContent = draft ? '筛选条件已修改。点击「查看记录」应用。' : (completed?.status || '');
+  }
 
-  el('make-report')?.addEventListener('click', async () => {
-    const contact = el('contact')?.value.trim();
-    if (!contact) { el('report-status').textContent = '先填写联系人。'; return; }
-    const keys = chosen();
-    if (!keys.length) { el('report-status').textContent = '至少勾选一个章节。'; return; }
-    const status = el('report-status');
-    const button = el('make-report');
-    status.textContent = '正在生成报告（首次需要生成词云，约 20 秒）…';
-    button.disabled = true;
-    const query = new URLSearchParams({ contact, sections: keys.join(',') });
-    const start = el('start')?.value;
-    const end = el('end')?.value;
-    if (start) query.set('start', start);
-    if (end) query.set('end', end);
-    if (state.profile) query.set('profile', state.profile);
+  function loadSections() {
+    if (!sectionRequest) {
+      sectionRequest = getJSON(api('sections')).then((data) => {
+        const labels = data.sections.map((item) => {
+          const label = document.createElement('label');
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.value = item.key;
+          checkbox.checked = data.default.includes(item.key);
+          label.append(checkbox, item.label);
+          return label;
+        });
+        $('report-options').replaceChildren(...labels);
+      }).catch((error) => {
+        sectionRequest = null;
+        throw error;
+      });
+    }
+    return sectionRequest;
+  }
+
+  async function analyse(event) {
+    event?.preventDefault();
+    if (run.disabled) return;
+    closeSuggestions();
+    const view = filters();
+    if (!view.contact) {
+      status.textContent = '请先填写联系人。';
+      input.focus();
+      return;
+    }
+    if (view.start && view.end && view.start > view.end) {
+      status.textContent = '开始日期不能晚于结束日期。';
+      $('end').focus();
+      return;
+    }
+    const query = new URLSearchParams(Object.entries(view).filter(([, value]) => value));
+    analysing = true;
+    updateControls();
+    status.textContent = '正在读取记录并计算图表…';
+    form.setAttribute('aria-busy', 'true');
     try {
-      const response = await rawFetch('/api/report?' + query.toString());
-      if (!response.ok) throw new Error((await response.json()).error || '生成失败');
-      const blob = await response.blob();
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `聊天记录报告-${contact}.html`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
-      status.textContent = `已生成：包含 ${keys.length} 个章节，可直接打开或打印为 PDF。`;
+      const data = await getJSON(api('analysis', new URLSearchParams(query)));
+      const failures = renderAll(data, data.clouds);
+      completed = {
+        filters: view,
+        query,
+        contact: data.meta.contact,
+        status: `完成 · ${data.meta.messages} 条消息 · ${data.meta.source}`
+          + (failures.length ? ' · 部分图表无法显示：' + failures.join('、') : ''),
+      };
+      status.textContent = completed.status;
+      $('report-scope').textContent = `${data.meta.contact} · ${data.meta.first.slice(0, 10)} — ${data.meta.last.slice(0, 10)}`;
+      reportStatus.textContent = '';
+      reportPanel.hidden = false;
+      try {
+        await loadSections();
+      } catch (error) {
+        reportStatus.textContent = '加载章节失败。点击下载可重试。';
+      }
     } catch (error) {
       status.textContent = error.message;
     } finally {
-      button.disabled = false;
+      analysing = false;
+      form.removeAttribute('aria-busy');
+      updateControls();
+    }
+  }
+
+  form.addEventListener('submit', analyse);
+  ['start', 'end'].forEach((id) => $(id).addEventListener('change', noteFilterChange));
+  for (const [id, checked] of [['select-all', true], ['select-none', false]]) {
+    $(id).addEventListener('click', () => {
+      document.querySelectorAll('#report-options input').forEach((item) => { item.checked = checked; });
+      reportStatus.textContent = '';
+    });
+  }
+
+  reportButton.addEventListener('click', async () => {
+    if (!completed) return;
+    const { query, contact } = completed;
+    const sourceProfile = profile;
+    reportButton.disabled = true;
+    try {
+      await loadSections();
+      const keys = Array.from(document.querySelectorAll('#report-options input:checked'), (item) => item.value);
+      if (!keys.length) {
+        reportStatus.textContent = '至少勾选一个章节。';
+        return;
+      }
+      reportStatus.textContent = '正在生成离线报告…';
+      const downloadQuery = new URLSearchParams(query);
+      downloadQuery.set('sections', keys.join(','));
+      if (sourceProfile) downloadQuery.set('profile', sourceProfile);
+      if (previewMode) downloadQuery.set('demo', '1');
+      const response = await request('/api/report?' + downloadQuery);
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await response.blob());
+      const filename = contact.replace(/[<>:"/\\|?*]/g, '-').slice(0, 70);
+      link.download = `聊天记录报告-${filename}.html`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+      reportStatus.textContent = `报告已生成，共 ${keys.length} 个章节。请在浏览器下载记录中打开。`;
+    } catch (error) {
+      reportStatus.textContent = error.message;
+    } finally {
+      reportButton.disabled = false;
     }
   });
 
-  /* 6. 分析完成后显示报告面板 */
-  const statusNode = el('status');
-  if (statusNode) {
-    new MutationObserver(() => {
-      if ((statusNode.textContent || '').startsWith('完成')) buildReportPanel();
-    }).observe(statusNode, { childList: true, characterData: true, subtree: true });
-  }
-  if (params.get('contact')) setTimeout(buildReportPanel, 1500);
-})();
+  input.value = params.get('contact') || '';
+  $('start').value = params.get('start') || '';
+  $('end').value = params.get('end') || '';
+  profilePath.value = params.get('profile') || '';
+  setup(profilePath.value, { initial: true, auto: true }).then(() => {
+    if (sourceReady && params.get('contact')) analyse();
+  });
+}
+
+if (window.__INSIGHT__) bootOffline(window.__INSIGHT__);
+else bootLive();

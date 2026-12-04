@@ -296,8 +296,15 @@ def language(frame: pd.DataFrame) -> dict:
     if len(corpus) < 4:
         return {'available': False, 'reason': f'合格的三日窗口只有 {len(corpus)} 个，少于 4 个，暂不计算趋势。'}
     documents = [entry[0] for _, a, b in corpus for entry in (a, b)]
-    matrix = TfidfVectorizer(analyzer='char', ngram_range=(2, 3), min_df=2,
-                             max_features=18000, sublinear_tf=True).fit_transform(documents)
+    vectorizer = TfidfVectorizer(analyzer='char', ngram_range=(2, 3), min_df=2,
+                                 max_features=18000, sublinear_tf=True)
+    no_features = {'available': False, 'reason': '重复出现的词片段太少，暂不计算语言相似度。'}
+    try:
+        matrix = vectorizer.fit_transform(documents)
+    except ValueError:
+        return no_features
+    if matrix.shape[1] < 2:
+        return no_features
     components = min(8, matrix.shape[0] - 2, matrix.shape[1] - 1)
     latent = normalize(TruncatedSVD(n_components=components, random_state=123).fit_transform(matrix))
     lexical = (matrix[::2].multiply(matrix[1::2])).sum(axis=1).A1
@@ -323,10 +330,15 @@ def language(frame: pd.DataFrame) -> dict:
     medians = []
     for key, label in [('style', '功能词风格'), ('lexical', '字串相似度'), ('semantic', '潜在语义相似度'), ('excess', '语义减去错配基线')]:
         series = values[key]
-        medians.append({'metric': label, 'first': round(float(np.nanmedian(series[:half])), 3),
-                        'second': round(float(np.nanmedian(series[-half:])), 3),
-                        'slope': round(float(theilslopes(series, days).slope * 7), 3)})
-    blocks = [{'day': days[i], 'block': block, 'style': round(float(values['style'][i]), 3),
+        valid = np.isfinite(series)
+        first = series[:half][valid[:half]]
+        second = series[-half:][valid[-half:]]
+        slope = theilslopes(series[valid], np.asarray(days)[valid]).slope * 7 if valid.sum() >= 2 else None
+        medians.append({'metric': label, 'first': round(float(np.median(first)), 3) if first.size else None,
+                        'second': round(float(np.median(second)), 3) if second.size else None,
+                        'slope': round(float(slope), 3) if slope is not None else None})
+    blocks = [{'day': days[i], 'block': block,
+               'style': round(float(values['style'][i]), 3) if np.isfinite(values['style'][i]) else None,
                'lexical': round(float(values['lexical'][i]), 3),
                'semantic': round(float(values['semantic'][i]), 3),
                'baseline': round(float(values['baseline'][i]), 3),

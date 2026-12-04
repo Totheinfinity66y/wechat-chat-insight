@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import csv
 import json
 import sys
 import threading
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlencode
 
-from . import analysis, conclusions, report, sample, words
+from . import report, sample
 from .config import load_profile
-from .server import STATIC, State, serve
+from .server import State, serve
 from .source import SourceError
 
 
@@ -37,9 +37,11 @@ def cmd_contacts(args) -> int:
 
 
 def cmd_serve(args) -> int:
-    profile = None if args.demo else _profile(args)
-    httpd = serve(profile=profile, demo=args.demo, host=args.host, port=args.port)
-    from urllib.parse import urlencode
+    try:
+        httpd = serve(profile=args.profile, demo=args.demo, host=args.host, port=args.port)
+    except OSError as error:
+        print(f'无法启动本地服务（{args.host}:{args.port}）：{error}', file=sys.stderr)
+        return 2
     params = {}
     if args.contact:
         params['contact'] = args.contact
@@ -47,11 +49,16 @@ def cmd_serve(args) -> int:
         params['start'] = args.start
     if args.end:
         params['end'] = args.end
-    url = f'http://{args.host}:{args.port}/' + (f'?{urlencode(params)}' if params else '')
-    print(f'服务已启动：{url}')
-    print('按 Ctrl+C 结束。数据只在本机读取。')
+    port = httpd.server_address[1]
+    url = f'http://{args.host}:{port}/' + (f'?{urlencode(params)}' if params else '')
+    print(f'服务已启动：{url}', flush=True)
+    print('按 Ctrl+C 结束。数据只在本机读取。', flush=True)
     if args.open:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        def open_page():
+            if not webbrowser.open(url):
+                print(f'请在浏览器中打开 {url}', flush=True)
+
+        threading.Thread(target=open_page, daemon=True).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
