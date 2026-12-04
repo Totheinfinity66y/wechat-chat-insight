@@ -1,171 +1,28 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Our Story · 聊天记录行为分析</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23f3e6df'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='%23a35c55'%3E%E2%99%A1%3C/text%3E%3C/svg%3E">
-<link rel="stylesheet" href="/style.css">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日常记录 · Chat Journal</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23eef2ec'/%3E%3Cpath d='M9 23V9h2.4v5.6h6.2V9H20v14h-2.4v-6.1h-6.2V23z' fill='%23557c73'/%3E%3C/svg%3E"><link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header class="hero" id="top">
-  <div class="wrap">
-    <div class="masthead">
-      <a class="brand" href="#top" aria-label="Our Story 首页"><span class="brand-mark" aria-hidden="true">♡</span><span>Our Story<small>WECHAT JOURNAL</small></span></a>
-      <span class="privacy"><span aria-hidden="true"></span> 私密 · 本地运行</span>
-    </div>
-    <div class="hero-intro">
-      <div class="hero-copy">
-        <p class="eyebrow">THE STORY OF US <span>—</span> 01</p>
-        <h1>把日常写成<br><em>时间的诗。</em></h1>
-        <p class="lede">每一次问候、每一段对话，都是共同日常的一部分。在这里，沿着时间回看那些真实发生的交流。</p>
-        <p class="hero-range" id="hero-range">一份只属于你们的聊天记录</p>
-      </div>
-      <div class="hero-art" aria-hidden="true">
-        <svg viewBox="0 0 400 220" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="277" cy="96" r="80" fill="#ead7ce" opacity=".48"/><circle cx="204" cy="115" r="82" fill="#dbe5df" opacity=".62"/>
-          <path d="M14 175 C75 175 89 81 150 108 S223 178 266 104 S339 39 387 49" stroke="#6c9188" stroke-width="2" stroke-linecap="round"/>
-          <path d="M14 193 C78 210 112 153 154 151 S220 56 271 96 S335 148 387 49" stroke="#b77c89" stroke-width="2" stroke-linecap="round"/>
-          <circle cx="387" cy="49" r="5" fill="#b77c89"/><circle cx="14" cy="175" r="4" fill="#6c9188"/><circle cx="14" cy="193" r="4" fill="#b77c89"/>
-          <path d="M310 27v18m-9-9h18M62 72v12m-6-6h12" stroke="#b8a183" stroke-width="1.4" stroke-linecap="round"/>
-        </svg>
-        <span>two voices, one timeline.</span>
-      </div>
-    </div>
-    <form class="controls" id="analysis-form">
-      <div class="filter-title"><span class="eyebrow">YOUR JOURNAL</span><strong>选择这段故事</strong></div>
-      <div class="field contact-field"><label for="contact">联系人</label><input type="text" id="contact" list="contact-list" placeholder="输入备注名或昵称" autocomplete="off"><datalist id="contact-list"></datalist></div>
-      <div class="field"><label for="start">开始日期 · 可选</label><input type="date" id="start"></div>
-      <div class="field"><label for="end">结束日期 · 可选</label><input type="date" id="end"></div>
-      <button class="primary" type="submit" id="run">开启故事 <span aria-hidden="true">→</span></button>
-      <span class="status" id="status" role="status" aria-live="polite"></span>
-    </form>
-  </div>
-</header>
-<nav class="chapter-nav" id="chapter-nav" aria-label="报告章节" hidden><div class="wrap nav-inner">
-  <a href="#sec-overview" class="nav-link">01 总览</a><a href="#sec-daily" class="nav-link">02 时间轨迹</a><a href="#sec-response" class="nav-link">03 双向交流</a><a href="#sec-burst" class="nav-link">04 日常节律</a><a href="#sec-language" class="nav-link">05 共同语言</a>
-</div></nav>
-
-<main class="wrap">
-  <div class="card empty welcome" id="empty"><span class="welcome-mark" aria-hidden="true">✳</span><h2>故事，从这里开始。</h2><p>选择联系人与日期，打开属于你们的交流时间线。</p><small>使用 <code>--demo</code> 启动时，联系人填「演示好友」即可查看合成数据。</small></div>
-
-  <div id="result" hidden>
-    <section id="sec-overview">
-      <div class="section-head chapter"><div><p class="eyebrow">01 / THE BIG PICTURE</p><h2>我们的故事，<em>从数字开始。</em></h2></div><span id="range-label"></span></div>
-      <div class="kpis" id="kpis"></div>
-      <div class="card balance-card" id="story-balance"><div><p class="eyebrow">TWO VOICES</p><h3>双向的交流</h3><p class="caption">只统计能够归属双方的消息</p></div><div class="balance-content"><div class="balance-numbers"><div><span class="person-label me-label">我</span><strong id="balance-me">—</strong><small id="count-me"></small></div><div><span class="person-label peer-label">对方</span><strong id="balance-peer">—</strong><small id="count-peer"></small></div></div><div class="balance-track" role="img" id="balance-track" aria-label="双方消息比例"><div id="balance-me-bar"></div><div id="balance-peer-bar"></div></div><p class="caption" id="balance-index"></p></div></div>
-      <div class="conclusions" id="overview-conclusions"></div>
-      <p class="caption" id="notes"></p>
-    </section>
-
-    <section id="sec-daily">
-      <div class="section-head chapter"><div><p class="eyebrow">02 / THROUGH TIME</p><h2>每一天，都有迹可循。</h2></div><span>按真实日期间距排列，保留零消息日</span></div>
-      <div class="grid two">
-        <div class="card">
-          <h3>日消息量折线</h3>
-          <div class="chart" id="chart-daily-line"></div>
-        </div>
-        <div class="card">
-          <h3>逐日柱状 + 7 日滚动均值</h3>
-          <div class="chart" id="chart-daily-bar"></div>
-        </div>
-      </div>
-    </section>
-
-    <section id="sec-calendar">
-      <div class="section-head"><div><p class="eyebrow">THE DAYS WE SHARED</p><h2>相伴的日历</h2></div><span>颜色越深，表示当日消息越多</span></div>
-      <div class="card calendar-card"><div class="calendar-scroll"><div id="chart-calendar" style="width:100%"></div></div><p class="caption">仅展示所选观测区间内的记录；没有记录的区间不着色。</p></div>
-    </section>
-
-    <section id="sec-monthly">
-      <div class="section-head"><div><p class="eyebrow">MONTH BY MONTH</p><h2>时间的章节</h2></div><span>总量、活跃日与交流强度</span></div>
-      <div class="grid two">
-        <div class="card">
-          <h3>每月消息总量</h3>
-          <div class="chart" id="chart-monthly-total"></div>
-        </div>
-        <div class="card">
-          <h3>活跃日占比与活跃日日均</h3>
-          <div class="chart" id="chart-monthly-avg"></div>
-        </div>
-      </div>
-      <div class="card" style="margin-top:16px">
-        <table id="monthly-table"></table>
-      </div>
-    </section>
-
-    <section id="sec-peaks">
-      <div class="section-head"><div><p class="eyebrow">LITTLE MILESTONES</p><h2>特别热闹的日子</h2></div><span>消息最多的五天与月度集中度</span></div>
-      <div class="grid two">
-        <div class="card"><table id="peak-table"></table></div>
-        <div class="card" id="peak-notes"></div>
-      </div>
-    </section>
-
-    <section id="sec-response">
-      <div class="section-head chapter"><div><p class="eyebrow">03 / THE WAY WE TALK</p><h2>等待与回应</h2></div><span>Kaplan–Meier · 右删失处理观察截止</span></div>
-      <div class="card">
-        <div class="chart tall" id="chart-km"></div>
-        <p class="caption">横轴为等待分钟数（对数刻度）。两条曲线分别表示对方和我方在下一条消息到来前仍未接话的估计比例。</p>
-      </div>
-      <div class="card" style="margin-top:16px"><table id="response-table"></table></div>
-      <div class="conclusions" id="response-conclusions" style="margin-top:16px"></div>
-    </section>
-
-    <section id="sec-sessions">
-      <div class="section-head"><div><p class="eyebrow">STARTING A CONVERSATION</p><h2>每一场对话的开始</h2></div><span>改变静默阈值做敏感性检查</span></div>
-      <div class="card"><table id="session-table"></table></div>
-      <div class="conclusions" id="session-conclusions" style="margin-top:16px"></div>
-    </section>
-
-    <section id="sec-burst">
-      <div class="section-head chapter"><div><p class="eyebrow">04 / RHYTHMS</p><h2>交流的节奏</h2></div><span>保留每小时消息量，打散小时内时刻的随机参照</span></div>
-      <div class="grid two">
-        <div class="card"><div class="chart" id="chart-burst"></div></div>
-        <div class="conclusions" id="burst-conclusions" style="align-self:start"></div>
-      </div>
-    </section>
-
-    <section id="sec-circadian">
-      <div class="section-head"><div><p class="eyebrow">A DAY IN OUR LIFE</p><h2>共同的日常时钟</h2></div><span>小时分布与星期 × 小时热力图</span></div>
-      <div class="grid two">
-        <div class="card"><div class="chart" id="chart-hourly"></div></div>
-        <div class="card"><div class="chart tall" id="chart-weekday"></div></div>
-      </div>
-      <div class="conclusions" id="circadian-conclusions" style="margin-top:16px"></div>
-    </section>
-
-    <section id="sec-language">
-      <div class="section-head chapter"><div><p class="eyebrow">05 / OUR WORDS</p><h2>逐渐熟悉的语言</h2></div><span>功能词风格、字面相似度、语义相似度与错配基线</span></div>
-      <div class="card"><div class="chart tall" id="chart-language"></div></div>
-      <div class="card" style="margin-top:16px"><table id="language-table"></table></div>
-      <div class="conclusions" id="language-conclusions" style="margin-top:16px"></div>
-    </section>
-
-    <section id="sec-words">
-      <div class="section-head"><div><p class="eyebrow">WORDS WE SHARE</p><h2>那些常说的话</h2></div><span>按月切分，虚词与真实姓名已剔除</span></div>
-      <div class="conclusions" id="word-conclusions" style="margin-bottom:16px"></div>
-      <div class="grid two">
-        <div class="card">
-          <h3>高频词 Top 20</h3>
-          <div class="chart tall" id="chart-words"></div>
-        </div>
-        <div class="card">
-          <table id="word-table"></table>
-          <p class="caption" id="emoji-note"></p>
-        </div>
-      </div>
-      <div class="clouds" id="clouds" style="margin-top:16px"></div>
-      <div class="card" style="margin-top:16px"><table id="month-word-table"></table></div>
-    </section>
-  </div>
-</main>
-
-<footer class="wrap">
-  <div class="footer-brand"><span class="brand-mark" aria-hidden="true">♡</span><span>Our Story <small>WECHAT JOURNAL</small></span></div><p>本工具仅在本机读取微信 4.x 本地数据库，密钥与正文不写入磁盘、不上传网络。统计口径与局限见每节说明。聊天行为不等同于关系质量。</p><a href="#top">回到开头 ↑</a>
-</footer>
-
-<script src="/echarts.min.js"></script>
-<script src="/app.js"></script>
-</body>
-</html>
+<header class="hero" id="top"><div class="wrap">
+  <div class="masthead"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 24V15M13 24V8M20 24V12M27 24V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 28H28" stroke="currentColor" stroke-width="1"/></svg></span><span>Chat Journal<small>日常记录 / PRIVATE EDITION</small></span></a><span class="privacy"><span></span> 本地运行</span></div>
+  <div class="hero-intro"><div class="hero-copy"><p class="eyebrow">A RECORD OF EVERYDAY LIFE</p><h1>日常，有迹可循。</h1><p class="lede">从聊天记录中回看时间、交流与生活的节奏。</p><p class="hero-range" id="hero-range">选择联系人与观测日期</p></div><div class="hero-art" aria-hidden="true"><svg viewBox="0 0 420 175" fill="none"><g stroke="#dedbd2" stroke-width="1"><path d="M20 35H400M20 75H400M20 115H400M20 155H400"/><path d="M80 20V155M160 20V155M240 20V155M320 20V155" stroke-dasharray="2 5"/></g><g stroke="#71968b" stroke-width="2"><path d="M20 118H59V105H100V115H140V83H180V91H220V48H260V65H300V33H340V58H400"/><circle cx="400" cy="58" r="3" fill="#71968b"/></g><g stroke="#ae7782" stroke-width="2"><path d="M20 137H59V126H100V132H140V105H180V112H220V77H260V91H300V64H340V82H400"/><circle cx="400" cy="82" r="3" fill="#ae7782"/></g></svg><span>时间序列 · 视觉装饰，非实测数据</span></div></div>
+  <form class="controls" id="analysis-form"><div class="filter-title"><span class="eyebrow">OBSERVATION WINDOW</span><strong>选择记录</strong></div><div class="field contact-field"><label for="contact">联系人</label><input type="text" id="contact" list="contact-list" placeholder="输入备注名或昵称" autocomplete="off"><datalist id="contact-list"></datalist></div><div class="field"><label for="start">开始日期 · 可选</label><input type="date" id="start"></div><div class="field"><label for="end">结束日期 · 可选</label><input type="date" id="end"></div><button class="primary" type="submit" id="run">查看记录 <span aria-hidden="true">→</span></button><span class="status" id="status" role="status" aria-live="polite"></span></form>
+</div></header>
+<nav class="chapter-nav" id="chapter-nav" aria-label="报告章节" hidden><div class="wrap nav-inner"><a href="#sec-overview" class="nav-link">01 总览</a><a href="#sec-daily" class="nav-link">02 时间</a><a href="#sec-response" class="nav-link">03 交流</a><a href="#sec-circadian" class="nav-link">04 节律</a><a href="#sec-words" class="nav-link">05 语言</a><a href="#appendix" class="nav-link">统计附录</a></div></nav>
+<main class="wrap"><div class="card empty welcome" id="empty"><p class="eyebrow">CHAT JOURNAL</p><h2>从一段记录开始</h2><p>选择联系人及日期，即可查看统计报告。</p><small>演示模式请使用原项目的演示联系人配置。</small></div>
+<div id="result" hidden>
+<section id="sec-overview"><div class="section-head chapter"><div><p class="eyebrow">01 / OVERVIEW</p><h2>记录概览</h2></div><span id="range-label"></span></div><div class="kpis" id="kpis"></div><div class="card balance-card" id="story-balance"><div><p class="eyebrow">MESSAGE SHARE</p><h3>双方消息贡献</h3><p class="caption">仅统计可归属的消息</p></div><div class="balance-content"><div class="balance-numbers"><div><span class="person-label me-label">我</span><strong id="balance-me">—</strong><small id="count-me"></small></div><div><span class="person-label peer-label">对方</span><strong id="balance-peer">—</strong><small id="count-peer"></small></div></div><div class="balance-track" role="img" id="balance-track" aria-label="双方消息比例"><div id="balance-me-bar"></div><div id="balance-peer-bar"></div></div><p class="caption" id="balance-index"></p></div></div><div class="conclusions" id="overview-conclusions"></div><p class="caption" id="notes"></p></section>
+<section id="sec-daily"><div class="section-head chapter"><div><p class="eyebrow">02 / THROUGH TIME</p><h2>交流的时间轨迹</h2></div><span>上下镜像 · 共享日期与绝对值刻度</span></div><div class="card"><div class="figure-head"><div><h3>双向交流河流</h3><p class="caption">零消息日保留；不明归属消息不进入镜像图。</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></div><div class="chart river" id="chart-daily-line"></div></div></section>
+<section id="sec-calendar"><div class="section-head"><div><p class="eyebrow">CALENDAR</p><h2>日历记录</h2></div><span>点击日期查看统计或添加临时注记</span></div><div class="card"><div class="figure-head"><div class="calendar-controls"><button class="plain" id="calendar-prev" aria-label="上一组月份">←</button><strong id="calendar-range"></strong><button class="plain" id="calendar-next" aria-label="下一组月份">→</button></div><div class="switch" role="group" aria-label="日历模式"><button data-calendar="month" aria-pressed="true">月历</button><button data-calendar="year" aria-pressed="false">年度</button></div></div><div id="calendar-months" class="month-grid"></div><div class="calendar-scroll" id="calendar-year" hidden><div id="chart-calendar"></div></div><div class="calendar-legend"><span>无消息</span><i style="background:#ece7df"></i><i style="background:#dce8df"></i><i style="background:#b9d1c2"></i><i style="background:#8eb19f"></i><i style="background:#557f70"></i><i style="background:#355d51"></i><span>高</span><span class="legend-missing">空白 = 无观测</span></div><div id="calendar-detail" class="day-detail" aria-live="polite">选择日期查看消息明细。</div><form id="note-form" class="note-form" hidden><label for="day-note">日期注记（仅本次页面会话）</label><input id="day-note" type="text" maxlength="100" placeholder="例如：见面、旅行或其他事件"><button class="plain" type="submit">保存 / 清除</button></form></div></section>
+<section id="sec-monthly"><div class="section-head"><div><p class="eyebrow">MONTH BY MONTH</p><h2>月度概况</h2></div><span>不同月份的强度与活跃程度</span></div><div class="card"><div class="figure-head"><h3>月度统计</h3><div class="switch" role="group" aria-label="月度指标"><button data-month="avg" aria-pressed="true">日均</button><button data-month="total" aria-pressed="false">总量</button><button data-month="active" aria-pressed="false">活跃比例</button></div></div><div class="chart" id="chart-monthly-avg"></div><p class="caption">比例按所选观测日计算，首末月可能不完整。</p></div></section>
+<section id="sec-peaks"><div class="section-head"><div><p class="eyebrow">NOTABLE DATES</p><h2>高活跃日期</h2></div><span>按日期排列的消息量前五日</span></div><div class="card"><div id="peak-timeline" class="peak-timeline"></div></div></section>
+<section id="sec-response"><div class="section-head chapter"><div><p class="eyebrow">03 / TWO VOICES</p><h2>双向交流</h2></div><span>数量分布、接话与会话发起</span></div><div class="card"><div class="figure-head"><h3>每日消息贡献比例</h3><p class="caption">圆点为每日比例，实线为 7 日加权比例</p></div><div class="chart" id="chart-balance"></div><p class="caption">参考线为 50%，浅色参考带为 30%–70%（仅视觉参考）。无可归属消息日不计算每日比例。</p></div><div class="card spaced"><div class="figure-head"><h3>等待与回应</h3><div class="switch" role="group" aria-label="回复概率模式"><button data-km="cdf" aria-pressed="true">累计接话</button><button data-km="survival" aria-pressed="false">尚未接话</button></div></div><div class="chart tall" id="chart-km"></div><div id="response-highlights" class="response-highlights"></div><p class="caption">Kaplan–Meier 估计 · 横轴为 log(1 + 等待分钟数) 对应的原始时间标签，保留零等待与完整长尾；右删失口径沿用后端。</p></div><div class="conclusions spaced" id="response-conclusions"></div></section>
+<section id="sec-sessions"><div class="section-head"><div><p class="eyebrow">CONVERSATION SESSIONS</p><h2>会话的开始</h2></div><span>不同静默阈值的敏感性比较</span></div><div class="card"><div class="figure-head"><h3>会话特征</h3><div class="switch" role="group" aria-label="会话指标"><button data-session="init" aria-pressed="true">发起比例</button><button data-session="reply" aria-pressed="false">有回应比例</button><button data-session="duration" aria-pressed="false">持续时间</button></div></div><div class="chart" id="chart-sessions"></div><p class="caption" id="session-caption"></p></div><div class="conclusions spaced" id="session-conclusions"></div></section>
+<section id="sec-circadian"><div class="section-head chapter"><div><p class="eyebrow">04 / DAILY RHYTHMS</p><h2>日常节律</h2></div><span>以本地数据记录的小时为准</span></div><div class="grid two rhythm-grid"><div class="card"><div class="figure-head"><h3>24 小时活动时钟</h3><div class="switch" role="group" aria-label="小时图模式"><button data-hour="polar" aria-pressed="true">时钟</button><button data-hour="line" aria-pressed="false">折线</button></div></div><div class="chart clock" id="chart-hourly"></div><p class="caption">各小时消息数占各自总量的百分比。</p></div><div class="card"><h3>一周的活动分布</h3><div class="chart clock" id="chart-weekday"></div><p class="caption">星期 × 小时的日均消息量。</p></div></div><div class="conclusions spaced" id="circadian-conclusions"></div></section>
+<section id="sec-landscape"><div class="section-head"><div><p class="eyebrow">BEHAVIORAL LANDSCAPE</p><h2>交流状态的演化</h2></div><span>14 日窗口 · 每 7 日取样</span></div><div class="card"><div class="chart tall" id="chart-landscape"></div><p class="caption" id="landscape-note">活跃日间隔的有限样本突发性，与后端逐消息突发性是不同指标；不用于关系分类。</p></div></section>
+<section id="sec-words"><div class="section-head chapter"><div><p class="eyebrow">05 / LANGUAGE</p><h2>日常用语</h2></div><span>按双方词频对照 · 不推断情感倾向</span></div><div class="card"><div class="figure-head"><h3>词汇指纹 · 高频词 Top 20</h3><div class="switch" role="group" aria-label="词频单位"><button data-word="raw" aria-pressed="true">次数</button><button data-word="rate" aria-pressed="false" disabled>每千词</button></div></div><div class="chart words-chart" id="chart-words"></div><p class="caption" id="word-rate-note"></p><p class="caption" id="emoji-note"></p></div><div class="conclusions spaced" id="word-conclusions"></div><div class="clouds spaced" id="clouds"></div></section>
+<section id="appendix"><div class="section-head chapter"><div><p class="eyebrow">STATISTICAL APPENDIX</p><h2>统计附录</h2></div><span>完整统计口径与数据明细</span></div><details class="appendix-item"><summary>时间与月度统计</summary><div class="appendix-body"><div class="card"><h3>逐日总量与 7 日均线</h3><div class="chart" id="chart-daily-bar"></div></div><div class="card spaced"><table id="monthly-table"></table></div><div class="card spaced"><table id="peak-table"></table><div id="peak-notes"></div></div></div></details><details class="appendix-item"><summary>回复与会话明细</summary><div class="appendix-body"><div class="card"><table id="response-table"></table></div><div class="card spaced"><table id="session-table"></table></div></div></details><details class="appendix-item" id="sec-burst"><summary>突发性 · 随机参照</summary><div class="appendix-body"><div class="card"><div class="chart" id="chart-burst"></div></div><div class="conclusions spaced" id="burst-conclusions"></div></div></details><details class="appendix-item" id="sec-language"><summary>语言相似度 · 分面图与错配基线</summary><div class="appendix-body"><div class="card"><div class="chart language-chart" id="chart-language"></div></div><div class="card spaced"><table id="language-table"></table></div><div class="conclusions spaced" id="language-conclusions"></div></div></details><details class="appendix-item"><summary>词频与月份明细</summary><div class="appendix-body"><div class="card"><table id="word-table"></table></div><div class="card spaced"><table id="month-word-table"></table></div></div></details><details class="appendix-item"><summary>统计定义与参考文献</summary><div class="appendix-body method"><p><strong>消息不平衡指数：</strong> |0.5 − 我方消息数 / 双方总数|；平衡指数 = 1 − 2 × 不平衡指数。</p><p><strong>活跃日突发性：</strong> Bₙ = (√(n+1)r − √(n−1)) / ((√(n+1)−2)r + √(n−1))，r 为活跃日间隔的总体变异系数；n 为间隔数。少于 3 个间隔不估计。</p><p>行为指标并不等同于主观亲密程度、关系质量或依恋类型。</p><p>Kohne & Montag (2026), <a href="https://doi.org/10.1016/j.chbr.2026.100996" target="_blank" rel="noopener noreferrer">Messaging matters</a>；Patel et al. (2022), <a href="https://doi.org/10.1089/cyber.2021.0060" target="_blank" rel="noopener noreferrer">Adult Romantic Attachment, Electronic Messaging, and Relationship Quality</a>；Kim & Jo (2016), <a href="https://doi.org/10.1103/PhysRevE.94.032311" target="_blank" rel="noopener noreferrer">Measuring burstiness for finite event sequences</a>。</p></div></details></section>
+</div></main><footer class="wrap"><div class="footer-brand">Chat Journal</div><p>本地统计报告 · 统计结果仅描述聊天行为，不代表关系质量。</p><a href="#top">回到顶部 ↑</a></footer><script src="/echarts.min.js"></script><script src="/app.js"></script></body></html>

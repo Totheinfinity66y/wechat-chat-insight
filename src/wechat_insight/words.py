@@ -10,6 +10,7 @@ from pathlib import Path
 
 import jieba
 import pandas as pd
+from matplotlib.colors import LinearSegmentedColormap
 from wordcloud import WordCloud
 
 EMOJI = re.compile(r'\[[^\[\]]{1,6}\]')
@@ -43,6 +44,9 @@ STOP = set('''
 回去 发现 真是 不好 干嘛 啥时候 为啥 有空 旁边 好好 早点 分钟 几点 本来 而且 并且
 尽管 即使 除非 否则 居然 竟然 难道 到底 究竟 不管 无论 不如 不妨
 '''.split())
+
+JOURNAL = LinearSegmentedColormap.from_list(
+    'journal', ['#557c73', '#7f9e94', '#b79b70', '#ad6879', '#8d756c', '#453d37'])
 
 FONT_CANDIDATES = [
     'C:/Windows/Fonts/msyh.ttc', 'C:/Windows/Fonts/msyhbd.ttc', 'C:/Windows/Fonts/simhei.ttf',
@@ -130,6 +134,7 @@ def analyse(frame: pd.DataFrame, top: int = 30) -> dict:
             'peer': [{'word': word, 'count': n} for word, n in counts['peer'].most_common(8)],
         }
     return {'messages': int(len(text)), 'tokens': int(total_tokens), 'vocabulary': int(len(whole['overall'])),
+            'tokens_me': int(sum(whole['me'].values())), 'tokens_peer': int(sum(whole['peer'].values())),
             'top': top_rows, 'months': sorted(per_month), 'per_month': per_month,
             'emoji': [{'name': name, 'count': n} for name, n in whole['emoji'].most_common(12)],
             'emoji_total': int(sum(whole['emoji'].values())),
@@ -148,7 +153,7 @@ def cloud(frame: pd.DataFrame, month: str = 'all', who: str = 'all', limit: int 
     font = font_path()
     if not font:
         raise ValueError('未找到中文字体，请设置环境变量 WECHAT_INSIGHT_FONT 指向一个中文字体文件。')
-    colormap = 'Blues' if who == '我' else 'Oranges' if who == '对方' else 'viridis'
+    colormap = 'Blues' if who == '我' else 'Oranges' if who == '对方' else JOURNAL
     canvas = WordCloud(font_path=font, width=1200, height=720, background_color='white',
                        max_words=min(limit, 110), prefer_horizontal=0.9, relative_scaling=0.45,
                        min_font_size=14, margin=5, random_state=7, colormap=colormap)
