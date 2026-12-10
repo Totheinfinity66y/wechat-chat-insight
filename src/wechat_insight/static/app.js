@@ -39,8 +39,70 @@ function placeholder(id, text) {
   if (dom) {const old=echarts.getInstanceByDom(dom);if(old){const i=charts.indexOf(old);if(i>=0)charts.splice(i,1);old.dispose();} dom.innerHTML = `<p class="empty">${escapeHTML(text)}</p>`;}
 }
 
-let resizeTimer;
-window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => charts.forEach(chart => chart.resize()), 100); });
+let resizeHandle;
+window.addEventListener('resize', () => { clearTimeout(resizeHandle); resizeHandle = setTimeout(() => charts.forEach(chart => chart.resize()), 100); });
+
+function renderMath(root) {
+  if (!window.katex) return;
+  (root || document).querySelectorAll('[data-tex]').forEach((el) => {
+    const tex = el.dataset.tex;
+    if (!tex || el.dataset.rendered === tex) return;
+    try {
+      katex.render(tex, el, {
+        displayMode: el.dataset.display === '1',
+        throwOnError: false,
+        strict: 'ignore',
+        output: 'html',
+      });
+      el.dataset.rendered = tex;
+    } catch (error) {
+      el.textContent = tex;
+    }
+  });
+}
+
+function renderHypotheses(data) {
+  const items = Array.isArray(data.hypotheses) ? data.hypotheses : [];
+  const verdictNote = (item) => {
+    if (item.p == null) return '';
+    return item.passes_bonferroni
+      ? `越过 Bonferroni α′ = ${item.bonferroni_alpha}`
+      : `未越过 Bonferroni α′ = ${item.bonferroni_alpha}`;
+  };
+  items.forEach((item) => {
+    const root = document.querySelector(`[data-hypothesis="${item.id}"]`);
+    if (!root) return;
+    root.dataset.decision = item.decision;
+    const fill = (field, value) => {
+      const el = root.querySelector(`[data-field="${field}"]`);
+      if (el && value != null) el.textContent = value;
+      return el;
+    };
+    ['code', 'kicker', 'title', 'question', 'test', 'n_label', 'stat_text', 'p_text', 'p_label',
+      'effect_text', 'effect_ci', 'assumption', 'alt_note'].forEach((field) => fill(field, item[field]));
+    fill('p_note', verdictNote(item));
+    const verdict = fill('verdict', item.verdict);
+    if (verdict) verdict.dataset.decision = item.decision;
+    fill('plain', item.plain);
+    [['null_tex', item.null_tex], ['alt_tex', item.alt_tex], ['effect_tex', item.effect_tex]]
+      .forEach(([field, tex]) => {
+        const el = root.querySelector(`[data-field="${field}"]`);
+        if (el && tex) {
+          el.dataset.tex = tex;
+          el.dataset.display = el.dataset.display || '0';
+        }
+      });
+    const extra = root.querySelector('[data-field="extra"]');
+    if (extra) {
+      const groups = item.extra || [];
+      extra.hidden = !groups.length;
+      extra.innerHTML = groups.map((group) => `<summary>${escapeHTML(group.label)}</summary>` +
+        (group.items || []).map((entry) =>
+          `<p class="extra-item" data-pass="${entry.pass ? 'yes' : 'no'}">${escapeHTML(entry.text)}</p>`).join('') +
+        (group.note ? `<p class="caption">${escapeHTML(group.note)}</p>` : '')).join('');
+    }
+  });
+}
 
 function table(target, head, rows, align) {
   const el = $(target);
@@ -249,21 +311,56 @@ function renderHourly(data){
  const option=polar?{polar:{radius:['27%','72%'],center:['50%','53%']},angleAxis:{type:'category',data:labels,startAngle:90,clockwise:true,axisLabel:{interval:2,color:COLORS.muted,formatter:v=>v+':00'},axisLine:{lineStyle:{color:COLORS.line}},axisTick:{show:false},splitLine:{show:false}},radiusAxis:{min:0,max:Math.ceil(max/2)*2,axisLabel:{fontSize:9,color:COLORS.muted,formatter:'{value}%'},axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:COLORS.line,type:'dashed'}}}}:{xAxis:{type:'category',data:labels,axisLabel:{interval:2,color:COLORS.muted},axisTick:{show:false}},yAxis:yAxis('%')};
  mount('chart-hourly',{...option,legend:{top:0},tooltip:{trigger:polar?'item':'axis',valueFormatter:v=>`${v}%`},series});
 }
+function renderSyncNull(data) {
+  const sync = data.circadian?.sync;
+  if (!sync || !Array.isArray(sync.null) || !sync.null.length) {
+    placeholder('chart-sync-null', '双方都有消息的日子太少，无法构造随机配对。');
+    return;
+  }
+  const values = sync.null.slice().sort((a, b) => a - b);
+  const low = values[0], high = values[values.length - 1];
+  const bins = 18, width = (high - low) / bins || 0.001;
+  const counts = new Array(bins).fill(0);
+  values.forEach((value) => {
+    counts[Math.min(bins - 1, Math.max(0, Math.floor((value - low) / width)))] += 1;
+  });
+  const labels = counts.map((_, index) => (low + width * (index + 0.5)).toFixed(2));
+  const marker = Math.min(bins - 1, Math.max(0, Math.floor((sync.value - low) / width)));
+  mount('chart-sync-null', {
+    grid: { left: 8, right: 16, top: 28, bottom: 26, containLabel: true },
+    tooltip: { trigger: 'item', formatter: (point) => `相似度 ${point.name} 附近：${point.value} 次` },
+    xAxis: { type: 'category', data: labels, axisTick: { show: false },
+      axisLabel: { color: COLORS.muted, interval: 3, fontSize: 10 } },
+    yAxis: yAxis('次数'),
+    series: [{
+      type: 'bar', data: counts, barWidth: '84%', itemStyle: { color: '#b7cbc2' },
+      markLine: {
+        symbol: 'none', lineStyle: { color: COLORS.peer, width: 2 },
+        label: { formatter: `观测 ${sync.value.toFixed(3)}`, color: COLORS.peer, fontSize: 10, position: 'insideEndTop' },
+        data: [{ xAxis: marker }],
+      },
+    }],
+  });
+}
+
 function renderCircadian(data){
  renderHourly(data);
+ renderSyncNull(data);
   const values = data.circadian.heat.map((row) => [row.hour, row.dow, row.avg]);
+  const top = Math.max(...values.map((row) => Number(row[2])), 0.01);
   mount('chart-weekday', {
     tooltip: { formatter: (params) => `${['周一', '周二', '周三', '周四', '周五', '周六', '周日'][params.value[1]]} ${params.value[0]} 时：每天平均 ${params.value[2]} 条` },
-    grid: { left: 56, right: 76, top: 16, bottom: 44, containLabel: true },
-    xAxis: { type: 'category', data: [...Array(24).keys()], splitArea: { show: true },
-      axisLabel: { color: COLORS.muted, interval: 2 }, axisTick: { show: false } },
+    grid: { left: 46, right: 62, top: 14, bottom: 34, containLabel: true },
+    xAxis: { type: 'category', data: [...Array(24).keys()],
+      axisLabel: { color: COLORS.muted, interval: 5, fontSize: 10 }, axisTick: { show: false }, splitArea: { show: false } },
     yAxis: { type: 'category', inverse:true, data: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
-      axisLabel: { color: COLORS.muted }, axisTick: { show: false }, splitArea: { show: true } },
-    visualMap: { min: 0, max: Math.max(...data.circadian.heat.map((row) => row.avg), 1), calculable: false,
-      orient: 'vertical', right: 4, top: 'center', itemWidth: 12, itemHeight: 100,
-      textStyle: { color: COLORS.muted, fontSize: 11 },
-      inRange: { color: ['#f7f2eb', '#e1eae3', '#c1d5c9', '#96b5a7', '#668e80'] } },
-    series: [{ type: 'heatmap', data: values, itemStyle: { borderColor: '#fff', borderWidth: 1 } }],
+      axisLabel: { color: COLORS.muted, fontSize: 11 }, axisTick: { show: false }, splitArea: { show: false } },
+    visualMap: { min: 0, max: top, calculable: false,
+      orient: 'vertical', right: 2, top: 'center', itemWidth: 10, itemHeight: 90,
+      textStyle: { color: COLORS.muted, fontSize: 10 },
+      formatter: (value) => Number(value).toFixed(2),
+      inRange: { color: ['#f4efe6', '#dbe7df', '#b3cec0', '#7fa596', '#4f7568'] } },
+    series: [{ type: 'heatmap', data: values, itemStyle: { borderColor: '#fffefa', borderWidth: 1.5 } }],
   });
   bullets('circadian-conclusions', data.conclusions.circadian);
 }
@@ -298,8 +395,20 @@ function renderWordChart(data){
  const a=top.map(r=>rate?1000*r.me/den[0]:Number(r.me)),b=top.map(r=>rate?1000*r.peer/den[1]:Number(r.peer)),lim=Math.max(1,...a,...b);
  mount('chart-words',{legend:{top:0},grid:{left:26,right:26,top:42,bottom:28,containLabel:true},tooltip:{trigger:'axis',formatter:items=>`${escapeHTML(items[0]?.axisValue)}<br>${items.map(i=>`${i.marker}${i.seriesName}：${Math.abs(i.value).toFixed(rate?2:0)}`).join('<br>')}`},xAxis:{type:'value',min:-lim,max:lim,axisLabel:{color:COLORS.muted,formatter:v=>Math.abs(v)},splitLine:{lineStyle:{color:COLORS.line}}},yAxis:{type:'category',data:top.map(r=>r.word),axisLabel:{color:COLORS.ink,width:80,overflow:'truncate'},axisTick:{show:false},axisLine:{show:false}},series:[{name:'我',type:'bar',stack:'mirror',data:a.map(v=>-v),barMaxWidth:15,itemStyle:{color:COLORS.me,borderRadius:[4,0,0,4]}},{name:'对方',type:'bar',stack:'mirror',data:b,barMaxWidth:15,itemStyle:{color:COLORS.peer,borderRadius:[0,4,4,0]}}]});
 }
+function renderWordOdds(data) {
+  const rows = data.words?.log_odds || [];
+  const el = $('word-odds-table');
+  if (!el) return;
+  if (!rows.length) {
+    el.innerHTML = '<tbody><tr><td class="caption" style="text-align:left">重复出现的词太少，无法比较双方的用词倾向。</td></tr></tbody>';
+    return;
+  }
+  table('word-odds-table', ['词', '我', '对方', 'z', 'q（校正）'],
+    rows.slice(0, 8).map((row) => [row.word, fmt(row.me), fmt(row.peer), Number(row.z).toFixed(2), Number(row.q).toFixed(4)]));
+}
+
 function renderWords(data,clouds){
- const words=data.words;renderWordChart(data);
+ const words=data.words;renderWordChart(data);renderWordOdds(data);
  if(!words?.top?.length){['word-table','emoji-note','clouds','month-word-table'].forEach(id=>$(id).innerHTML='');bullets('word-conclusions',data.conclusions.words);return;}
  table('word-table',['词','次数','出现消息数','我 / 对方'],words.top.map(r=>[r.word,fmt(r.count),fmt(r.messages),`${r.me} / ${r.peer}`]));
  $('emoji-note').textContent=words.emoji?.length?`方括号表情共 ${words.emoji_total} 个，最常见：${words.emoji.slice(0,6).map(r=>`${r.name} ${r.count}`).join('、')}。`:'没有方括号表情记录。';
@@ -350,6 +459,16 @@ function renderTakeaways(data) {
   }));
 }
 
+function renderNotation(data) {
+  const rows = data.notation || [];
+  const el = $('notation-table');
+  if (!el || !rows.length) return;
+  el.innerHTML = '<thead><tr><th>符号</th><th>含义</th></tr></thead><tbody>' +
+    rows.map((row) => `<tr><td><span class="tex-inline" data-tex="${escapeHTML(row.symbol)}" data-display="0"></span></td>` +
+      `<td>${escapeHTML(row.meaning)}</td></tr>`).join('') + '</tbody>';
+  renderMath(el);
+}
+
 function renderAll(data, clouds) {
   currentData=data; calendarPage=0; selectedDay=null; dateNotes.clear();
   $('calendar-detail').textContent='选择日期查看消息明细。';$('note-form').hidden=true;
@@ -366,6 +485,8 @@ function renderAll(data, clouds) {
     try { fn(); } catch (error) { console.error(label, error);failures.push(label); }
   };
   safe('overview', () => renderOverview(data));
+  safe('hypotheses', () => renderHypotheses(data));
+  safe('notation', () => renderNotation(data));
   safe('daily', () => renderDaily(data));
   safe('calendar', () => renderCalendar(data));
   safe('monthly', () => renderMonthly(data));
@@ -377,6 +498,7 @@ function renderAll(data, clouds) {
   safe('landscape', () => renderLandscape(data));
   safe('language', () => renderLanguage(data));
   safe('words', () => renderWords(data, clouds));
+  safe('math', () => renderMath());
   return failures;
 }
 
@@ -386,7 +508,7 @@ $('calendar-prev').addEventListener('click',()=>{if(currentData){calendarPage--;
 $('calendar-next').addEventListener('click',()=>{if(currentData){calendarPage++;renderCalendar(currentData);}});
 $('calendar-months').addEventListener('click',e=>{const b=e.target.closest('.day-cell');if(b)chooseDay(b.dataset.date);});
 $('note-form').addEventListener('submit',e=>{e.preventDefault();if(!selectedDay)return;const note=$('day-note').value.trim();if(note)dateNotes.set(selectedDay,note);else dateNotes.delete(selectedDay);chooseDay(selectedDay);if(modes.calendar==='month')renderCalendar(currentData);});
-document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{if(!d.open)return;requestAnimationFrame(()=>{for(const [id,option] of [...deferred])if(d.contains($(id)))mount(id,option);charts.forEach(c=>{if(d.contains(c.getDom()))c.resize();});});}));
+document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{if(!d.open)return;requestAnimationFrame(()=>{for(const [id,option] of [...deferred])if(d.contains($(id)))mount(id,option);charts.forEach(c=>{if(d.contains(c.getDom()))c.resize();});renderMath(d);});}));
 function bootOffline({ data, clouds }) {
   $('setup-bar').remove();
   $('analysis-form').remove();
@@ -402,16 +524,16 @@ function bootOffline({ data, clouds }) {
   const keys = window.__REPORT_SECTIONS__;
   if (!Array.isArray(keys) || !keys.length) return;
   $('reader-overview').hidden = !keys.includes('summary');
-  document.querySelectorAll('#detail-sections > section').forEach((section) => {
-    const key = section.id === 'appendix' ? 'appendix' : section.id.replace(/^sec-/, '');
-    if (!keys.includes(key)) section.remove();
+  document.querySelectorAll('#detail-sections > [data-report-key]').forEach((section) => {
+    if (!keys.includes(section.dataset.reportKey)) section.remove();
   });
   document.querySelectorAll('#chapter-nav a').forEach((link) => {
     if (!$(link.hash.slice(1))) link.remove();
   });
   if (!$('chapter-nav').querySelector('a')) $('chapter-nav').hidden = true;
-  $('report-details').hidden = !$('detail-sections').querySelector('section');
+  $('report-details').hidden = !$('detail-sections').querySelector('[data-report-key]');
   $('report-details').open = !$('report-details').hidden;
+  renderMath();
 }
 
 async function request(url) {
@@ -449,6 +571,9 @@ function bootLive() {
     reportStatus.textContent = '';
   }
   let profile = null;
+  let source = null;
+  let setupInfo = null;
+  let sourcesInfo = [];
   let sourceReady = false;
   let checkingSource = false;
   let analysing = false;
@@ -461,7 +586,8 @@ function bootLive() {
   let active = -1;
 
   function api(path, query = new URLSearchParams()) {
-    if (profile) query.set('profile', profile);
+    if (profile && source !== 'qq') query.set('profile', profile);
+    if (source) query.set('source', source);
     if (previewMode) query.set('demo', '1');
     return '/api/' + path + (query.size ? '?' + query : '');
   }
@@ -472,6 +598,7 @@ function bootLive() {
     $('setup-rescan').disabled = checkingSource || analysing;
     $('setup-manual').disabled = checkingSource || analysing;
     $('setup-apply').disabled = checkingSource || analysing;
+    paintSourceButtons();
   }
 
   function closeSuggestions() {
@@ -599,19 +726,71 @@ function bootLive() {
     status.textContent = '';
   }
 
-  function paintSetup(info) {
-    $('setup-bar').classList.toggle('ok', info.found);
-    $('setup-bar').classList.toggle('warn', !info.found);
+  function currentSourceInfo() {
+    return sourcesInfo.find((item) => item.key === source) || null;
+  }
+
+  function paintSourceButtons() {
+    const field = $('source-field');
+    if (field) field.hidden = !!(setupInfo && setupInfo.demo) || !sourcesInfo.length;
+    document.querySelectorAll('#source-switch [data-source]').forEach((button) => {
+      const item = sourcesInfo.find((entry) => entry.key === button.dataset.source);
+      button.hidden = !item;
+      button.disabled = !item || !item.found || checkingSource || analysing;
+      button.setAttribute('aria-pressed', String(button.dataset.source === source));
+      button.title = item ? (item.found ? `${item.label}聊天记录` : (item.message || '不可用')) : '';
+    });
+  }
+
+  function rememberSource(key) {
+    try {
+      const url = new URL(location.href);
+      if (url.searchParams.get('source') === key) return;
+      url.searchParams.set('source', key);
+      history.replaceState(null, '', url);
+    } catch (error) { /* ignore in restricted contexts */ }
+  }
+
+  function paintSetup() {
+    const info = setupInfo || {};
+    const current = currentSourceInfo();
+    const found = current ? !!current.found : !!info.found;
+    const label = current ? current.label : '数据源';
+    $('setup-bar').classList.toggle('ok', found);
+    $('setup-bar').classList.toggle('warn', !found);
     $('setup-title').textContent = info.demo ? '正在使用演示数据'
-      : info.found ? '本机微信数据已配置' : '请配置微信数据源';
+      : found ? `已配置数据源：${label}` : `无法使用${label}`;
     $('setup-detail').textContent = info.demo ? '演示使用内置的合成对话。'
-      : (info.profile || info.message);
+      : (current ? current.message : (info.profile || info.message || ''));
     $('setup-demo').hidden = info.demo_only === true;
     $('setup-demo').textContent = previewMode ? '返回本机数据' : '查看演示';
     $('setup-demo').href = previewMode ? '/' : '/?demo=1';
     $('setup-rescan').hidden = !!info.demo;
-    $('setup-manual').hidden = !!info.demo;
-    setupForm.hidden = info.found;
+    $('setup-manual').hidden = !!info.demo || source !== 'wechat';
+    setupForm.hidden = !!info.demo || found || source !== 'wechat';
+    paintSourceButtons();
+  }
+
+  function selectSource(key, { reset = true } = {}) {
+    if (!key || key === source) return;
+    const current = sourcesInfo.find((item) => item.key === key);
+    if (!current || !current.found) return;
+    source = key;
+    sourceReady = true;
+    profile = key === 'wechat' ? (current.profile || null) : null;
+    if (reset) {
+      input.value = '';
+      selected = null;
+      closeSuggestions();
+      resetResults();
+      clearReport();
+      status.textContent = '';
+    }
+    try {
+      rememberSource(key);
+    } catch (error) { /* ignore in restricted contexts */ }
+    paintSetup();
+    updateControls();
   }
 
   async function setup(path, { initial = false, auto = false } = {}) {
@@ -624,16 +803,34 @@ function bootLive() {
       if (path) query.set('profile', path);
       if (previewMode) query.set('demo', '1');
       const info = await getJSON('/api/setup?' + query);
-      const nextProfile = info.profile || null;
-      if (nextProfile !== profile || sourceReady !== !!info.found) {
+      setupInfo = info;
+      sourcesInfo = Array.isArray(info.sources) && info.sources.length
+        ? info.sources
+        : [{ key: 'wechat', label: '微信', found: !!info.found, profile: info.profile || null,
+             message: info.message || '' }];
+      const requested = params.get('source') || source;
+      let nextSource;
+      if (requested && sourcesInfo.some((item) => item.key === requested)) {
+        nextSource = requested;
+      } else if (info.default && sourcesInfo.some((item) => item.key === info.default)) {
+        nextSource = info.default;
+      } else {
+        nextSource = (sourcesInfo.find((item) => item.found) || sourcesInfo[0] || {}).key || 'wechat';
+      }
+      const current = sourcesInfo.find((item) => item.key === nextSource) || {};
+      const nextProfile = nextSource === 'wechat' ? (current.profile || info.profile || null) : null;
+      const nextReady = !!current.found;
+      if (nextSource !== source || nextProfile !== profile || sourceReady !== nextReady) {
         resetResults();
         if (!initial) input.value = '';
         selected = null;
       }
-      sourceReady = !!info.found;
+      source = nextSource;
       profile = nextProfile;
-      paintSetup(info);
-      if (auto && nextProfile) profilePath.value = nextProfile;
+      sourceReady = nextReady;
+      if (nextReady && requested && nextSource !== requested) rememberSource(nextSource);
+      paintSetup();
+      if (auto && profile && source === 'wechat') profilePath.value = profile;
       if (initial && info.demo && !input.value) input.value = '演示好友';
     } catch (error) {
       $('setup-title').textContent = '无法检查数据源';
@@ -656,9 +853,15 @@ function bootLive() {
     const path = profilePath.value.trim().replace(/^"(.*)"$/, '$1');
     if (path) setup(path);
   });
+  $('source-switch').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-source]');
+    if (!button || button.disabled) return;
+    selectSource(button.dataset.source);
+  });
 
   function filters() {
     return {
+      source,
       contact: selected?.wxid || input.value.trim(),
       start: $('start').value,
       end: $('end').value,
@@ -787,6 +990,7 @@ function bootLive() {
   $('start').value = params.get('start') || '';
   $('end').value = params.get('end') || '';
   profilePath.value = params.get('profile') || '';
+  source = params.get('source') || null;
   setup(profilePath.value, { initial: true, auto: true }).then(() => {
     if (sourceReady && params.get('contact')) analyse();
   });

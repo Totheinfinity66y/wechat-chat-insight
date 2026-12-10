@@ -13,20 +13,22 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
-from . import analysis, conclusions, reader, report, sample, words
+from . import analysis, conclusions, hypothesis, qq_source, reader, report, sample, words
 from .config import Profile, discover, load_profile
 from .source import Conversation, Source, SourceError
 
 STATIC = Path(__file__).with_name('static')
 MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-        '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml'}
+        '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml',
+        '.woff2': 'font/woff2'}
 
 
 class State:
-    def __init__(self, profile: Profile | None = None, demo: bool = False):
+    def __init__(self, profile: Profile | None = None, demo: bool = False, source=None):
         self.demo = demo
-        self.source = None if demo else Source(profile or load_profile())
+        self.source = source if source is not None else (None if demo else Source(profile or load_profile()))
         self.profile = profile
+        self.source_label = getattr(source, 'label', '本机微信数据库')
         self.lock = threading.Lock()
         self.cache: dict[tuple, dict] = {}
         self.cloud_cache: dict[tuple, bytes] = {}
@@ -68,19 +70,27 @@ class State:
         meta = {'contact': conversation.remark or conversation.nickname or contact,
                 'nickname': conversation.nickname, 'remark': conversation.remark,
                 'wxid': conversation.wxid, 'shards': conversation.shards,
-                'wal_pages': conversation.wal_pages, 'source': '演示数据' if self.demo else '本机微信数据库',
+                'wal_pages': conversation.wal_pages,
+                'source': '演示数据' if self.demo else self.source_label,
                 'timezone': 'Asia/Shanghai'}
         payload = analysis.build(frame, meta)
-        payload['takeaways'] = reader.takeaways(reader.timing_rows(frame), meta['contact'])
         keyword = words.analyse(frame)
-        payload['notes'] = [
-            '所有统计按北京时间自然日；同一条消息只计数一次。',
-            f'已排除 {excluded} 条系统提示或无法归属发送方的记录，它们不进入图表。',
-            '统计仅覆盖本机已同步的记录。若手机端有其他消息未同步，日总量和空档会被低估。',
-            f'本次读取的消息分库：{"、".join(conversation.shards) or "演示数据"}；'
-            f'另有 {conversation.wal_pages} 个已提交事务页合入。',
-            '正文只在本进程内用于分词与相似度计算，不会写入磁盘或发送到网络。',
-        ]
+        if self.source_label.startswith('本机 QQ'):
+            payload['notes'] = [
+                '所有统计按北京时间自然日；同一条消息只计数一次。',
+                f'已排除 {excluded} 条系统提示或无法归属发送方的记录，它们不进入图表。',
+                '统计仅覆盖本机 QQ 已同步的记录；手机端未同步的消息不计入。',
+                '数据来自本机 QQ NT 加密数据库，已在本进程内解密；密钥与正文不落盘、不出网。',
+            ]
+        else:
+            payload['notes'] = [
+                '所有统计按北京时间自然日；同一条消息只计数一次。',
+                f'已排除 {excluded} 条系统提示或无法归属发送方的记录，它们不进入图表。',
+                '统计仅覆盖本机已同步的记录。若手机端有其他消息未同步，日总量和空档会被低估。',
+                f'本次读取的消息分库：{"、".join(conversation.shards) or "演示数据"}；'
+                f'另有 {conversation.wal_pages} 个已提交事务页合入。',
+                '正文只在本进程内用于分词与相似度计算，不会写入磁盘或发送到网络。',
+            ]
         payload['conclusions'] = {
             'overview': conclusions.overview(payload, keyword),
             'response': conclusions.response(payload),
@@ -91,6 +101,10 @@ class State:
             'words': conclusions.words_section(keyword),
         }
         payload['words'] = keyword
+        payload['hypotheses'] = hypothesis.build(payload, keyword, frame)
+        payload['takeaways'] = (hypothesis.takeaways(payload['hypotheses'], meta['contact'])
+                                or reader.takeaways(reader.timing_rows(frame), meta['contact']))
+        payload['notation'] = hypothesis.notation()
         payload['frame'] = frame
         with self.lock:
             self.cache[key] = payload
@@ -123,9 +137,14 @@ class State:
 class Registry:
     """One analysis state per data source for this HTTP server."""
 
-    def __init__(self, demo: bool = False, profile: Profile | str | None = None):
+    def __init__(self, demo: bool = False, profile: Profile | str | None = None,
+                 qq_profile: qq_source.QQProfile | None = None, qq_error: str | None = None,
+                 preferred: str | None = None):
         self.demo = demo
         self.profile = profile
+        self.qq_profile = qq_profile
+        self.qq_error = qq_error
+        self.preferred = preferred
         self._states: dict[tuple, State] = {}
         self._lock = threading.Lock()
         self._reports: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
@@ -145,13 +164,33 @@ class Registry:
                 self._reports.move_to_end(token)
             return asset
 
-    def setup(self, profile_path: str | None) -> dict:
+    def _wechat_setup(self, profile_path: str | None) -> dict:
         if isinstance(self.profile, Profile) and not profile_path:
             return {'found': True, 'profile': str(self.profile.root.resolve()),
-                    'db_dir': str(self.profile.db_dir), 'message': '已使用启动配置'}
+                    'db_dir': str(self.profile.db_dir), 'message': '已使用启动配置', 'checked': []}
         return discover(profile_path or self.profile)
 
-    def state(self, profile_path: str | None, demo: bool = False) -> State:
+    def setup(self, profile_path: str | None) -> dict:
+        wechat = self._wechat_setup(profile_path)
+        qq_found = self.qq_profile is not None
+        qq = {'key': 'qq', 'label': 'QQ', 'found': qq_found, 'profile': None,
+              'db_dir': str(self.qq_profile.db_path.parent) if qq_found else None,
+              'data_dir': str(self.qq_profile.db_path) if qq_found else None,
+              'message': (f'已找到 QQ 数据库：{self.qq_profile.db_path.parent}' if qq_found
+                          else (self.qq_error or '未找到本机 QQ 数据')), 'checked': []}
+        sources = [{'key': 'wechat', 'label': '微信', **wechat}, qq]
+        if self.preferred in ('wechat', 'qq'):
+            default = self.preferred
+        elif wechat['found']:
+            default = 'wechat'
+        elif qq_found:
+            default = 'qq'
+        else:
+            default = 'wechat'
+        return {**wechat, 'found': wechat['found'],
+                'default': default, 'sources': sources}
+
+    def state(self, source: str | None, profile_path: str | None, demo: bool = False) -> State:
         if self.demo or demo:
             key = ('demo',)
             with self._lock:
@@ -159,10 +198,21 @@ class Registry:
                     self._states[key] = State(demo=True)
                 return self._states[key]
 
+        if source == 'qq':
+            if self.qq_profile is None:
+                raise SourceError(self.qq_error or '本机 QQ 数据不可用。')
+            key = ('qq', str(self.qq_profile.db_path))
+            with self._lock:
+                state = self._states.get(key)
+                if state is None:
+                    state = self._states[key] = State(profile=self.qq_profile,
+                                                      source=qq_source.QQSource(self.qq_profile))
+                return state
+
         profile = self.profile if isinstance(self.profile, Profile) else None
         path = profile_path or (profile.root if profile else self.profile)
         if not path:
-            info = self.setup(None)
+            info = self._wechat_setup(None)
             if not info['found']:
                 raise SourceError(info['message'])
             path = info['profile']
@@ -228,6 +278,7 @@ class Handler(BaseHTTPRequestHandler):
         query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
         path = parsed.path
         profile = query.get('profile')
+        source = query.get('source') or None
         demo = self.registry.demo or query.get('demo') == '1'
         try:
             if path in ('/', '/index.html'):
@@ -240,26 +291,28 @@ class Handler(BaseHTTPRequestHandler):
                                        'profile': None, 'message': '演示模式：使用内置合成数据', 'checked': []})
                 return self._json(self.registry.setup(profile))
             if path == '/api/contacts':
-                state = self.registry.state(profile, demo)
+                state = self.registry.state(source, profile, demo)
                 return self._json({'contacts': state.contacts(query.get('q', '').strip())})
             if path == '/api/sections':
                 return self._json({'sections': [{'key': key, 'label': label} for key, label in report.SECTIONS],
                                    'default': report.WEB_DEFAULT_SECTIONS})
             if path == '/api/analysis':
-                state = self.registry.state(profile, demo)
+                state = self.registry.state(source, profile, demo)
                 contact = query.get('contact', '')
                 bundle = state.bundle(contact, query.get('start'), query.get('end'))
                 payload = {key: value for key, value in bundle.items() if key != 'frame'}
                 cloud_query = {key: query[key] for key in ('start', 'end') if key in query}
                 if demo:
                     cloud_query['demo'] = '1'
-                elif state.profile is not None:
+                elif state.profile is not None and source != 'qq':
                     cloud_query['profile'] = str(state.profile.root.resolve())
+                if source:
+                    cloud_query['source'] = source
                 cloud_query['contact'] = contact
                 payload['clouds'] = {'全部': '/api/wordcloud?' + urlencode(cloud_query)}
                 return self._json(payload)
             if path == '/api/wordcloud':
-                state = self.registry.state(profile, demo)
+                state = self.registry.state(source, profile, demo)
                 data = state.cloud(query.get('contact', ''), query.get('month', 'all'),
                                    query.get('who', 'all'), query.get('start'), query.get('end'))
                 self.send_response(HTTPStatus.OK)
@@ -276,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                 body, filename = asset
                 return self._file(body, filename, 'text/html; charset=utf-8', inline=query.get('view') == '1')
             if path in ('/api/report', '/api/report/prepare', '/api/mobile'):
-                state = self.registry.state(profile, demo)
+                state = self.registry.state(source, profile, demo)
                 contact = query.get('contact', '')
                 start, end = query.get('start'), query.get('end')
                 bundle = state.bundle(contact, start, end)
@@ -312,8 +365,18 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(profile: Profile | str | None = None, demo: bool = False, host: str = '127.0.0.1',
-          port: int = 8770) -> ThreadingHTTPServer:
+          port: int = 8770, *, qq: bool = False, qq_db: str | None = None,
+          qq_key_file: str | None = None, qq_uin: str | None = None,
+          qq_profile: qq_source.QQProfile | None = None) -> ThreadingHTTPServer:
+    qq_error = None
+    if qq_profile is None and not demo:
+        try:
+            qq_profile = qq_source.load_profile(db=qq_db, key_file=qq_key_file, uin=qq_uin)
+        except (SourceError, OSError) as error:
+            qq_error = str(error)
+
     class LocalHandler(Handler):
-        registry = Registry(demo=demo, profile=profile)
+        registry = Registry(demo=demo, profile=profile, qq_profile=qq_profile,
+                            qq_error=qq_error, preferred='qq' if qq else None)
 
     return ThreadingHTTPServer((host, port), LocalHandler)

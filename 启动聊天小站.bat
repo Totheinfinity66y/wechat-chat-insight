@@ -11,6 +11,7 @@ call :probe "%WECHAT_INSIGHT_PYTHON%"
 call :probe "%CD%\.venv\Scripts\python.exe"
 if defined CONDA_PREFIX call :probe "%CONDA_PREFIX%\python.exe"
 call :probe "%USERPROFILE%\.conda\envs\analysis\python.exe"
+call :probe "%USERPROFILE%\qq-work\py313\Scripts\python.exe"
 for /d %%I in ("%USERPROFILE%\.workbuddy\binaries\python\versions\*") do call :probe "%%~fI\python.exe"
 
 if not defined CHAT_PYTHON (
@@ -24,6 +25,12 @@ if not defined CHAT_PYTHON (
 
 echo Python: %CHAT_PYTHON%
 echo Keep this window open while using Chat Journal. Close it to stop the local server.
+set "QQMODE="
+echo %* | findstr /I /C:"--qq" >nul && set "QQMODE=1"
+if defined QQMODE if not exist "%USERPROFILE%\.qq-insight\key.txt" if not exist "%USERPROFILE%\qq-work\qq_key.txt" (
+  echo First QQ run: extracting the database key from the running QQ process...
+  "%CHAT_PYTHON%" -B -m wechat_insight qq-key
+)
 "%CHAT_PYTHON%" -B -m wechat_insight serve --port 0 --open %*
 set "CHAT_EXIT=%ERRORLEVEL%"
 if not "%CHAT_EXIT%"=="0" pause

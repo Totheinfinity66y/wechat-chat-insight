@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>聊天记录小站 · Chat Journal</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23eef2ec'/%3E%3Cpath d='M9 23V9h2.4v5.6h6.2V9H20v14h-2.4v-6.1h-6.2V23z' fill='%23557c73'/%3E%3C/svg%3E"><link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23eef2ec'/%3E%3Cpath d='M9 23V9h2.4v5.6h6.2V9H20v14h-2.4v-6.1h-6.2V23z' fill='%23557c73'/%3E%3C/svg%3E"><link rel="stylesheet" href="/katex/katex.min.css"><link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="hero" id="top"><div class="wrap">
-  <div class="masthead"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 24V15M13 24V8M20 24V12M27 24V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 28H28" stroke="currentColor" stroke-width="1"/></svg></span><span>Chat Journal<small>日常记录 / PRIVATE EDITION</small></span></a><span class="privacy"><span></span> 本地运行</span></div>
-  <div class="hero-intro"><div class="hero-copy"><h1>聊天记录小站</h1><p class="lede">选择一段微信对话，查看聊天统计并下载离线报告。</p><p class="hero-range" id="hero-range"></p></div></div>
+  <div class="masthead"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 24V15M13 24V8M20 24V12M27 24V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 28H28" stroke="currentColor" stroke-width="1"/></svg></span><span>Chat Journal<small>统计报告 / HYPOTHESIS EDITION</small></span></a><span class="privacy"><span></span> 本地运行</span></div>
+  <div class="hero-intro"><div class="hero-copy"><h1>聊天记录小站</h1><p class="lede">选择一段对话，逐条检验关于互动的统计假设，并下载可离线阅读的报告。</p><p class="hero-range" id="hero-range"></p></div></div>
   <div class="setup-bar" id="setup-bar">
-    <div class="setup-info" role="status"><span class="setup-dot" aria-hidden="true"></span><div><strong id="setup-title">正在查找本机微信数据…</strong><small id="setup-detail"></small></div></div>
+    <div class="setup-info" role="status"><span class="setup-dot" aria-hidden="true"></span><div><strong id="setup-title">正在查找本机数据…</strong><small id="setup-detail"></small></div></div>
     <div class="setup-actions"><button type="button" class="plain" id="setup-rescan" disabled>重新查找</button><button type="button" class="plain" id="setup-manual" disabled>手动指定</button><a class="plain" id="setup-demo" href="/?demo=1">查看演示</a></div>
     <form class="setup-form" id="setup-form" hidden><label for="profile-path">密钥目录</label><input type="text" id="profile-path" placeholder="包含 config.json 和 all_keys.json 的目录" required><button class="plain" id="setup-apply" type="submit">使用此目录</button></form>
   </div>
   <form class="controls" id="analysis-form">
-    <div class="field contact-field"><label for="contact">联系人</label><input type="text" id="contact" placeholder="输入备注名、昵称或微信 ID" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="contact-suggest" disabled><div class="suggest" id="contact-suggest" hidden role="listbox" aria-label="匹配的联系人"></div></div>
+    <div class="field source-field" id="source-field" hidden><label>数据源</label><div class="switch" id="source-switch" role="group" aria-label="数据源"><button type="button" data-source="wechat" aria-pressed="false">微信</button><button type="button" data-source="qq" aria-pressed="false">QQ</button></div></div>
+    <div class="field contact-field"><label for="contact">联系人</label><input type="text" id="contact" placeholder="输入备注名、昵称或 ID" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="contact-suggest" disabled><div class="suggest" id="contact-suggest" hidden role="listbox" aria-label="匹配的联系人"></div></div>
     <div class="field"><label for="start">开始日期 · 可选</label><input type="date" id="start"></div>
     <div class="field"><label for="end">结束日期 · 可选</label><input type="date" id="end"></div>
     <button class="primary" type="submit" id="run" disabled>查看记录 <span aria-hidden="true">→</span></button>
@@ -28,7 +29,7 @@
   <h2 id="reader-heading">这段聊天的两个发现</h2>
   <p id="reader-scope" class="caption"></p>
   <div id="takeaways" class="takeaways"></div>
-  <p class="caption">这些结论描述开口和接话的习惯，依据是消息时间。</p>
+  <p class="caption">两条结论各自对应下面的一条统计假设；判定、p 值与效应量写在每一项的开头。</p>
 </section>
 <section class="report-panel" id="report-panel" aria-labelledby="report-heading" hidden>
   <h2 id="report-heading">保存报告</h2>
@@ -47,18 +48,301 @@
   <p class="caption" id="report-status" role="status"></p>
 </section>
 <details class="report-details" id="report-details">
-<summary>查看完整图表和统计明细</summary>
-<nav class="chapter-nav" id="chapter-nav" aria-label="详细图表导航" hidden><div class="nav-inner"><a href="#sec-overview" class="nav-link">消息总览</a><a href="#sec-daily" class="nav-link">时间</a><a href="#sec-response" class="nav-link">交流</a><a href="#sec-circadian" class="nav-link">活跃时段</a><a href="#sec-words" class="nav-link">常用词</a><a href="#appendix" class="nav-link">统计附录</a></div></nav>
+<summary>打开分项统计检验与图表</summary>
+<nav class="chapter-nav" id="chapter-nav" aria-label="检验导航" hidden><div class="nav-inner"><a href="#sec-overview" class="nav-link">总览</a><a href="#hyp-symmetry" class="nav-link">H1 对等</a><a href="#hyp-initiation" class="nav-link">H2 发起</a><a href="#hyp-response" class="nav-link">H3 回应</a><a href="#hyp-burst" class="nav-link">H4 成串</a><a href="#hyp-sync" class="nav-link">H5 作息</a><a href="#hyp-trend" class="nav-link">H6 趋势</a><a href="#hyp-convergence" class="nav-link">H7 趋同</a><a href="#hyp-words" class="nav-link">H8 用词</a><a href="#sec-descriptive" class="nav-link">日历</a><a href="#appendix" class="nav-link">附录</a></div></nav>
 <div id="detail-sections">
-<section id="sec-overview"><div class="section-head chapter"><div><p class="eyebrow">01 / OVERVIEW</p><h2>这段时间，你们聊了多少</h2></div><span id="range-label"></span></div><div class="kpis" id="kpis"></div><div class="card balance-card" id="story-balance"><div><p class="eyebrow">MESSAGE SHARE</p><h3>双方消息贡献</h3><p class="caption">仅统计可归属的消息</p></div><div class="balance-content"><div class="balance-numbers"><div><span class="person-label me-label">我</span><strong id="balance-me">—</strong><small id="count-me"></small></div><div><span class="person-label peer-label">对方</span><strong id="balance-peer">—</strong><small id="count-peer"></small></div></div><div class="balance-track" role="img" id="balance-track" aria-label="双方消息比例"><div id="balance-me-bar"></div><div id="balance-peer-bar"></div></div><p class="caption" id="balance-index"></p></div></div><div class="conclusions" id="overview-conclusions"></div><p class="caption" id="notes"></p></section>
-<section id="sec-daily"><div class="section-head chapter"><div><p class="eyebrow">02 / THROUGH TIME</p><h2>哪天聊得多，哪天安静</h2></div><span>上面是我，下面是对方</span></div><div class="card"><div class="figure-head"><div><h3>每天谁说了多少</h3><p class="caption">没聊天的日子也会保留，方便看出空档。</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></div><div class="chart river" id="chart-daily-line"></div></div></section>
-<section id="sec-calendar"><div class="section-head"><div><p class="eyebrow">CALENDAR</p><h2>日历上的聊天记录</h2></div><span>点击日期查看统计或添加临时注记</span></div><div class="card"><div class="figure-head"><div class="calendar-controls"><button class="plain" id="calendar-prev" aria-label="上一组月份">←</button><strong id="calendar-range"></strong><button class="plain" id="calendar-next" aria-label="下一组月份">→</button></div><div class="switch" role="group" aria-label="日历模式"><button data-calendar="month" aria-pressed="true">月历</button><button data-calendar="year" aria-pressed="false">年度</button></div></div><div id="calendar-months" class="month-grid"></div><div class="calendar-scroll" id="calendar-year" hidden><div id="chart-calendar"></div></div><div class="calendar-legend"><span>无消息</span><i style="background:#ece7df"></i><i style="background:#dce8df"></i><i style="background:#b9d1c2"></i><i style="background:#8eb19f"></i><i style="background:#557f70"></i><i style="background:#355d51"></i><span>高</span><span class="legend-missing">空白 = 无观测</span></div><div id="calendar-detail" class="day-detail" aria-live="polite">选择日期查看消息明细。</div><form id="note-form" class="note-form" hidden><label for="day-note">日期注记（仅本次页面会话）</label><input id="day-note" type="text" maxlength="100" placeholder="例如：见面、旅行或其他事件"><button class="plain" type="submit">保存 / 清除</button></form></div></section>
-<section id="sec-monthly"><div class="section-head"><div><p class="eyebrow">MONTH BY MONTH</p><h2>每个月的变化</h2></div><span>不同月份的强度与活跃程度</span></div><div class="card"><div class="figure-head"><h3>每月聊天量</h3><div class="switch" role="group" aria-label="月度指标"><button data-month="avg" aria-pressed="true">日均</button><button data-month="total" aria-pressed="false">总量</button><button data-month="active" aria-pressed="false">活跃比例</button></div></div><div class="chart" id="chart-monthly-avg"></div><p class="caption">比例按你选的日期范围计算；首尾月份可能不满整月。</p></div></section>
-<section id="sec-peaks"><div class="section-head"><div><p class="eyebrow">NOTABLE DATES</p><h2>最热闹的几天</h2></div><span>按日期排列的消息量前五日</span></div><div class="card"><div id="peak-timeline" class="peak-timeline"></div></div></section>
-<section id="sec-response"><div class="section-head chapter"><div><p class="eyebrow">03 / TWO VOICES</p><h2>谁更常开口，多久回消息</h2></div><span>消息比例、回消息速度、谁先开口</span></div><div class="card"><div class="figure-head"><h3>每天谁说得更多</h3><p class="caption">点是当天比例，线是最近一周的平均</p></div><div class="chart" id="chart-balance"></div><p class="caption">参考线为 50%，浅色参考带为 30%–70%（仅视觉参考）。无可归属消息日不计算每日比例。</p></div><div class="card spaced"><div class="figure-head"><h3>多久会回消息</h3><div class="switch" role="group" aria-label="回复概率模式"><button data-km="cdf" aria-pressed="true">累计接话</button><button data-km="survival" aria-pressed="false">尚未接话</button></div></div><div class="chart tall" id="chart-km"></div><div id="response-highlights" class="response-highlights"></div><p class="caption">曲线按“多久回消息”估算：越早升到 100%，说明回得越快。横轴是等待时间（对数刻度），零等待和很长的等待都保留。</p></div><div class="conclusions spaced" id="response-conclusions"></div></section>
-<section id="sec-sessions"><div class="section-head"><div><p class="eyebrow">CONVERSATION SESSIONS</p><h2>一段对话是怎么开始的</h2></div><span>换个“多久算聊完”的标准，结论是否一致</span></div><div class="card"><div class="figure-head"><h3>对话由谁开头、能聊多久</h3><div class="switch" role="group" aria-label="会话指标"><button data-session="init" aria-pressed="true">发起比例</button><button data-session="reply" aria-pressed="false">有回应比例</button><button data-session="duration" aria-pressed="false">持续时间</button></div></div><div class="chart" id="chart-sessions"></div><p class="caption" id="session-caption"></p></div><div class="conclusions spaced" id="session-conclusions"></div></section>
-<section id="sec-circadian"><div class="section-head chapter"><div><p class="eyebrow">04 / DAILY RHYTHMS</p><h2>作息默契度</h2></div><span>以本地数据记录的小时为准</span></div><div class="grid two rhythm-grid"><div class="card"><div class="figure-head"><h3>一天里什么时候最活跃</h3><div class="switch" role="group" aria-label="小时图模式"><button data-hour="polar" aria-pressed="true">时钟</button><button data-hour="line" aria-pressed="false">折线</button></div></div><div class="chart clock" id="chart-hourly"></div><p class="caption">把一天切成 24 格，看各自在哪些时段更爱说话。两边形状越像，作息越接近。</p></div><div class="card"><h3>一周里哪天聊得最多</h3><div class="chart clock" id="chart-weekday"></div><p class="caption">每个格子是“这个星期几的这个小时，平均聊多少条”。颜色越深越活跃。</p></div></div><div class="conclusions spaced" id="circadian-conclusions"></div></section>
-<section id="sec-landscape"><div class="section-head"><div><p class="eyebrow">BEHAVIORAL LANDSCAPE</p><h2>这段时间的状态变化</h2></div><span>14 日窗口 · 每 7 日取样</span></div><div class="card"><div class="chart tall" id="chart-landscape"></div><p class="caption" id="landscape-note">横轴是那段时间平均每天聊多少，纵轴是“聊天节奏的随机性”。点越靠右下，说明聊得多但节奏更零散。</p></div></section>
-<section id="sec-words"><div class="section-head chapter"><div><p class="eyebrow">05 / LANGUAGE</p><h2>说话方式的接近程度</h2></div><span>只比较用词，不判断感情好坏</span></div><div class="card"><div class="figure-head"><h3>最常出现的 20 个词</h3><div class="switch" role="group" aria-label="词频单位"><button data-word="raw" aria-pressed="true">次数</button><button data-word="rate" aria-pressed="false" disabled>每千词</button></div></div><div class="chart words-chart" id="chart-words"></div><p class="caption" id="word-rate-note"></p><p class="caption" id="emoji-note"></p></div><div class="conclusions spaced" id="word-conclusions"></div><div class="clouds spaced" id="clouds"></div></section>
-<section id="appendix"><div class="section-head chapter"><div><p class="eyebrow">STATISTICAL APPENDIX</p><h2>统计明细与参考文献</h2></div><span>完整统计口径与数据明细</span></div><details class="appendix-item"><summary>时间与月度统计</summary><div class="appendix-body"><div class="card"><h3>逐日总量与 7 日均线</h3><div class="chart" id="chart-daily-bar"></div></div><div class="card spaced"><table id="monthly-table"></table></div><div class="card spaced"><table id="peak-table"></table><div id="peak-notes"></div></div></div></details><details class="appendix-item"><summary>回复与会话明细</summary><div class="appendix-body"><div class="card"><table id="response-table"></table></div><div class="card spaced"><table id="session-table"></table></div></div></details><details class="appendix-item" id="sec-burst"><summary>突发性 · 随机参照</summary><div class="appendix-body"><div class="card"><div class="chart" id="chart-burst"></div></div><div class="conclusions spaced" id="burst-conclusions"></div></div></details><details class="appendix-item" id="sec-language"><summary>语言相似度 · 分面图与错配基线</summary><div class="appendix-body"><div class="card"><div class="chart language-chart" id="chart-language"></div></div><div class="card spaced"><table id="language-table"></table></div><div class="conclusions spaced" id="language-conclusions"></div></div></details><details class="appendix-item"><summary>词频与月份明细</summary><div class="appendix-body"><div class="card"><table id="word-table"></table></div><div class="card spaced"><table id="month-word-table"></table></div></div></details><details class="appendix-item"><summary>统计定义与参考文献</summary><div class="appendix-body method"><p><strong>消息不平衡指数：</strong> |0.5 − 我方消息数 / 双方总数|；平衡指数 = 1 − 2 × 不平衡指数。</p><p><strong>活跃日突发性：</strong> Bₙ = (√(n+1)r − √(n−1)) / ((√(n+1)−2)r + √(n−1))，r 为活跃日间隔的总体变异系数；n 为间隔数。少于 3 个间隔不估计。</p><p>行为指标并不等同于主观亲密程度、关系质量或依恋类型。</p><p>Kohne & Montag (2026), <a href="https://doi.org/10.1016/j.chbr.2026.100996" target="_blank" rel="noopener noreferrer">Messaging matters</a>；Patel et al. (2022), <a href="https://doi.org/10.1089/cyber.2021.0060" target="_blank" rel="noopener noreferrer">Adult Romantic Attachment, Electronic Messaging, and Relationship Quality</a>；Kim & Jo (2016), <a href="https://doi.org/10.1103/PhysRevE.94.032311" target="_blank" rel="noopener noreferrer">Measuring burstiness for finite event sequences</a>。</p></div></details></section>
-</div></details></div></main><footer class="wrap"><div class="footer-brand">Chat Journal</div><p>本地统计报告 · 统计结果仅描述聊天行为，不代表关系质量。</p><a href="#top">回到顶部 ↑</a></footer><script src="/echarts.min.js"></script><script src="/app.js"></script></body></html>
+
+<section id="sec-overview" data-report-key="overview"><div class="section-head chapter"><div><p class="eyebrow">00 / OVERVIEW</p><h2>这段时间，你们聊了多少</h2></div><span id="range-label"></span></div><div class="kpis" id="kpis"></div><div class="conclusions" id="overview-conclusions"></div><p class="caption" id="notes"></p></section>
+
+<article class="hypothesis" id="hyp-symmetry" data-hypothesis="symmetry" data-report-key="symmetry">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H1</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group two">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>双方消息贡献</h3><p class="caption">仅统计可归属的消息</p></div></figcaption>
+      <div class="balance-card" id="story-balance"><div class="balance-content"><div class="balance-numbers"><div><span class="person-label me-label">我</span><strong id="balance-me">—</strong><small id="count-me"></small></div><div><span class="person-label peer-label">对方</span><strong id="balance-peer">—</strong><small id="count-peer"></small></div></div><div class="balance-track" role="img" id="balance-track" aria-label="双方消息比例"><div id="balance-me-bar"></div><div id="balance-peer-bar"></div></div><p class="caption" id="balance-index"></p></div></div>
+    </figure>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>每天谁说得更多</h3><p class="caption">横点是当天比例，黑线是最近一周的平均</p></div></figcaption>
+      <div class="chart" id="chart-balance"></div>
+      <p class="caption">参考线为 50%，浅色带为 30%–70%（仅视觉参考）。无可归属消息的日子不计算比例。</p>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+</article>
+
+<article class="hypothesis" id="hyp-initiation" data-hypothesis="initiation" data-report-key="initiation">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H2</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>对话由谁开头</h3><p class="caption">横轴是发起比例，纵轴是"多久算聊完"的三个标准</p></div><div class="switch" role="group" aria-label="会话指标"><button data-session="init" aria-pressed="true">发起比例</button><button data-session="reply" aria-pressed="false">有回应比例</button><button data-session="duration" aria-pressed="false">持续时间</button></div></figcaption>
+      <div class="chart" id="chart-sessions"></div>
+      <p class="caption" id="session-caption"></p>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+  <details class="hyp-reading-more"><summary>延伸解读</summary><div class="conclusions" id="session-conclusions"></div></details>
+</article>
+
+<article class="hypothesis" id="hyp-response" data-hypothesis="response" data-report-key="response">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H3</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>等待多久会有下一条</h3><p class="caption">累计接话曲线：越早升到 100%，回得越快</p></div><div class="switch" role="group" aria-label="回复概率模式"><button data-km="cdf" aria-pressed="true">累计接话</button><button data-km="survival" aria-pressed="false">尚未接话</button></div></figcaption>
+      <div class="chart tall" id="chart-km"></div>
+      <div id="response-highlights" class="response-highlights"></div>
+      <p class="caption">横轴是等待时间（对数刻度），零等待与很长的等待都保留。曲线按 Kaplan–Meier 估计，右端未接话的记录作为删失处理。</p>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+  <details class="hyp-reading-more"><summary>延伸解读</summary><div class="conclusions" id="response-conclusions"></div></details>
+</article>
+
+<article class="hypothesis" id="hyp-burst" data-hypothesis="burst" data-report-key="burst">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H4</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（单侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>观测值对照随机重排</h3><p class="caption">柱是 400 次重排的零分布，竖线是真实值</p></div></figcaption>
+      <div class="chart tall" id="chart-burst"></div>
+    </figure>
+  </div>
+  <details class="hyp-extra">
+    <summary>延伸诊断：14 日窗口里聊天分散程度怎么变</summary>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>活跃日突发性与日均条数</h3><p class="caption">每 7 天取一个 14 日窗口；纵轴是窗口内活跃日的突发性</p></div></figcaption>
+      <div class="chart" id="chart-landscape"></div>
+      <p class="caption" id="landscape-note"></p>
+    </figure>
+  </details>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+  <details class="hyp-reading-more"><summary>延伸解读</summary><div class="conclusions" id="burst-conclusions"></div></details>
+</article>
+
+<article class="hypothesis" id="hyp-sync" data-hypothesis="sync" data-report-key="sync">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H5</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（单侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group rhythm-grid">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>一天里的活跃时段</h3><div class="switch" role="group" aria-label="小时图模式"><button data-hour="polar" aria-pressed="true">时钟</button><button data-hour="line" aria-pressed="false">折线</button></div></div></figcaption>
+      <div class="chart clock" id="chart-hourly"></div>
+      <p class="caption">按各自的消息总量归一化，便于比较形状。</p>
+    </figure>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>相似度与随机配对</h3><p class="caption">柱为 400 次日期错配的零分布，虚线是真实值</p></div></figcaption>
+      <div class="chart clock" id="chart-sync-null"></div>
+      <p class="caption">若真实值落在零分布右侧尾部之外，才说明同一天的作息比随机配对更接近。</p>
+    </figure>
+    <figure class="card span-two">
+      <figcaption class="figure-head"><div><h3>一周里的活跃分布</h3><p class="caption">每格是"这个星期几的这个小时"平均条数，颜色越深越活跃</p></div></figcaption>
+      <div class="chart" id="chart-weekday"></div>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+  <details class="hyp-reading-more"><summary>延伸解读</summary><div class="conclusions" id="circadian-conclusions"></div></details>
+</article>
+
+<article class="hypothesis" id="hyp-trend" data-hypothesis="trend" data-report-key="trend">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H6</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group two">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>每天谁说了多少</h3><p class="caption">没聊天的日子也保留，方便看出空档</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></figcaption>
+      <div class="chart river" id="chart-daily-line"></div>
+      <p class="caption">上面是我，下面是对方；纵轴按对数宽度取整。</p>
+    </figure>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>每月聊天量</h3><p class="caption">不同月份的强度与活跃程度</p></div><div class="switch" role="group" aria-label="月度指标"><button data-month="avg" aria-pressed="true">日均</button><button data-month="total" aria-pressed="false">总量</button><button data-month="active" aria-pressed="false">活跃比例</button></div></figcaption>
+      <div class="chart" id="chart-monthly-avg"></div>
+      <p class="caption">比例按你选的日期范围计算；首尾月份可能不满整月。</p>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+</article>
+
+<article class="hypothesis" id="hyp-convergence" data-hypothesis="convergence" data-report-key="convergence">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H7</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>三个指标的逐段走势</h3><p class="caption">上：功能词风格；中：字面相似度；下：语义相似度与错配基线</p></div></figcaption>
+      <div class="chart language-chart" id="chart-language"></div>
+      <p class="caption">横轴是第几天，每段跨越 3 天。虚线是"把两边错开一段时间再比"得到的基线。</p>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+  <details class="hyp-reading-more"><summary>延伸解读</summary><div class="conclusions" id="language-conclusions"></div></details>
+</article>
+
+<article class="hypothesis" id="hyp-words" data-hypothesis="words" data-report-key="words">
+  <header class="hyp-head">
+    <p class="eyebrow"><span data-field="code">H8</span> · <span data-field="kicker"></span></p>
+    <h2 data-field="title"></h2>
+    <p class="hyp-question" data-field="question"></p>
+    <div class="hyp-formulas">
+      <div class="hyp-formula"><span class="hyp-tag">H₀</span><span class="tex-block" data-field="null_tex" data-display="1"></span></div>
+      <div class="hyp-formula"><span class="hyp-tag hyp-tag-alt">H₁</span><span class="tex-block" data-field="alt_tex" data-display="1"></span></div>
+      <p class="hyp-note" data-field="alt_note"></p>
+    </div>
+    <dl class="hyp-facts">
+      <div class="fact-wide"><dt>检验方法</dt><dd data-field="test"></dd></div>
+      <div class="fact-wide"><dt>样本</dt><dd data-field="n_label"></dd></div>
+      <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
+      <div><dt data-field="p_label">p 值（多重比较校正后）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
+      <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
+      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+    </dl>
+    <p class="hyp-assumption" data-field="assumption"></p>
+  </header>
+  <div class="hyp-reading"><p data-field="plain"></p></div>
+  <div class="figure-group two">
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>最常出现的 20 个词</h3><div class="switch" role="group" aria-label="词频单位"><button data-word="raw" aria-pressed="true">次数</button><button data-word="rate" aria-pressed="false" disabled>每千词</button></div></div></figcaption>
+      <div class="chart words-chart" id="chart-words"></div>
+      <p class="caption" id="word-rate-note"></p>
+    </figure>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>双侧差异最大的词</h3><p class="caption">z 为正表示我方更常用，为负表示对方更常用</p></div></figcaption>
+      <table id="word-odds-table"></table>
+    </figure>
+  </div>
+  <details class="hyp-extra" data-field="extra" hidden></details>
+  <details class="hyp-reading-more"><summary>延伸解读</summary><div class="conclusions" id="word-conclusions"></div></details>
+</article>
+
+<section id="sec-descriptive" data-report-key="descriptive"><div class="section-head chapter"><div><p class="eyebrow">D / DESCRIPTIVE</p><h2>日历、峰值与词云</h2></div><span>描述性图表，不承担假设检验</span></div>
+<div class="card"><div class="figure-head"><div class="calendar-controls"><button class="plain" id="calendar-prev" aria-label="上一组月份">←</button><strong id="calendar-range"></strong><button class="plain" id="calendar-next" aria-label="下一组月份">→</button></div><div class="switch" role="group" aria-label="日历模式"><button data-calendar="month" aria-pressed="true">月历</button><button data-calendar="year" aria-pressed="false">年度</button></div></div><div id="calendar-months" class="month-grid"></div><div class="calendar-scroll" id="calendar-year" hidden><div id="chart-calendar"></div></div><div class="calendar-legend"><span>无消息</span><i style="background:#ece7df"></i><i style="background:#dce8df"></i><i style="background:#b9d1c2"></i><i style="background:#8eb19f"></i><i style="background:#557f70"></i><i style="background:#355d51"></i><span>高</span><span class="legend-missing">空白 = 无观测</span></div><div id="calendar-detail" class="day-detail" aria-live="polite">选择日期查看消息明细。</div><form id="note-form" class="note-form" hidden><label for="day-note">日期注记（仅本次页面会话）</label><input id="day-note" type="text" maxlength="100" placeholder="例如：见面、旅行或其他事件"><button class="plain" type="submit">保存 / 清除</button></form></div>
+<div class="card spaced"><div class="figure-head"><div><h3>最热闹的几天</h3><p class="caption">按消息量排序的前五日，按日期排列</p></div></div><div id="peak-timeline" class="peak-timeline"></div></div>
+<div class="card spaced" id="cloud-card"><div class="figure-head"><div><h3>词云</h3><p class="caption">字号与词频成正比；不含正文以外的信息</p></div></div><div class="clouds spaced" id="clouds"></div><p class="caption" id="emoji-note"></p></div>
+</section>
+
+<section id="appendix" data-report-key="appendix"><div class="section-head chapter"><div><p class="eyebrow">APPENDIX</p><h2>统计附录、符号表与参考文献</h2></div><span>完整口径与数据明细</span></div><details class="appendix-item" open><summary>符号表</summary><div class="appendix-body"><div class="card"><table id="notation-table"></table></div></div></details><details class="appendix-item"><summary>时间与月度明细</summary><div class="appendix-body"><div class="card"><h3>逐日总量与 7 日均线</h3><div class="chart" id="chart-daily-bar"></div></div><div class="card spaced"><table id="monthly-table"></table></div><div class="card spaced"><table id="peak-table"></table><div id="peak-notes"></div></div></div></details><details class="appendix-item"><summary>回复与会话明细</summary><div class="appendix-body"><div class="card"><table id="response-table"></table></div><div class="card spaced"><table id="session-table"></table></div></div></details><details class="appendix-item"><summary>语言相似度明细</summary><div class="appendix-body"><div class="card"><table id="language-table"></table></div></div></details><details class="appendix-item"><summary>词频与月份明细</summary><div class="appendix-body"><div class="card"><table id="word-table"></table></div><div class="card spaced"><table id="month-word-table"></table></div></div></details><details class="appendix-item"><summary>方法说明与参考文献</summary><div class="appendix-body method"><p><strong>族错误率：</strong>本页共报告 8 个检验。若要求整体错误率不超过 5%，每项应使用 Bonferroni 阈值 α′ = 0.05 / 8 = 0.00625；正文同时标注了是否越过该阈值。</p><p><strong>消息不平衡指数：</strong> |0.5 − 我方消息数 / 双方总数|；平衡指数 = 1 − 2 × 不平衡指数。</p><p><strong>接话等待：</strong>以一方发出一条消息为起点，到另一方发出下一条消息为止；超过 12 小时按删失处理。若把一句连发的最后一条当作起点，等待会变短。</p><p><strong>活跃日突发性：</strong> Bₙ = (√(n+1)r − √(n−1)) / ((√(n+1)−2)r + √(n−1))，r 为活跃日间隔的总体变异系数；n 为间隔数。少于 3 个间隔不估计。</p><p><strong>多重比较：</strong>用词差异先计算带信息先验的对数几率，再用 Benjamini–Hochberg 方法控制错误发现率；p 值取所有受检词中校正后最小者。</p><p>行为指标并不等同于主观亲密程度、关系质量或依恋类型。</p><p>Kohne &amp; Montag (2026), <a href="https://doi.org/10.1016/j.chbr.2026.100996" target="_blank" rel="noopener noreferrer">Messaging matters</a>；Patel et al. (2022), <a href="https://doi.org/10.1089/cyber.2021.0060" target="_blank" rel="noopener noreferrer">Adult Romantic Attachment, Electronic Messaging, and Relationship Quality</a>；Kim &amp; Jo (2016), <a href="https://doi.org/10.1103/PhysRevE.94.032311" target="_blank" rel="noopener noreferrer">Measuring burstiness for finite event sequences</a>；Mann (1945) 与 Kendall (1975)（趋势检验）；Sen (1968) 与 Theil (1950)（稳健斜率）；Mantel–Haenszel log-rank（Peto &amp; Peto, 1972）；Monroe, Colaresi &amp; Quinn (2008), <a href="https://doi.org/10.1093/pan/mpn018" target="_blank" rel="noopener noreferrer">Fightin' Words</a>。</p></div></details></section>
+</div></details></div></main><footer class="wrap"><div class="footer-brand">Chat Journal</div><p>本地统计报告 · 每个结论都对应一条可复算的假设检验。</p><a href="#top">回到顶部 ↑</a></footer><script src="/katex/katex.min.js"></script><script src="/echarts.min.js"></script><script src="/app.js"></script></body></html>

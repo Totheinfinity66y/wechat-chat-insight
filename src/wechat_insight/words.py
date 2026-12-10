@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import math
 import os
 import re
 import unicodedata
@@ -11,6 +12,7 @@ from pathlib import Path
 import jieba
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
+from scipy.special import ndtr
 from wordcloud import WordCloud
 
 EMOJI = re.compile(r'\[[^\[\]]{1,6}\]')
@@ -109,10 +111,53 @@ def count(rows: list[tuple[str, str]]) -> dict:
     return {'overall': overall, 'me': mine, 'peer': theirs, 'emoji': emoji, 'phrases': phrases}
 
 
+def log_odds(mine: Counter, theirs: Counter, n_me: int, n_peer: int, minimum: int = 3,
+             stats: dict | None = None) -> list[dict]:
+    """Monroe et al. (2008) log-odds ratio with an informative Dirichlet prior.
+
+    Returns the words whose relative frequency differs most between speakers,
+    with a two-sided z score and a Benjamini–Hochberg adjusted q value.
+    """
+    vocabulary = set(mine) | set(theirs)
+    if not vocabulary or n_me <= 0 or n_peer <= 0:
+        return []
+    alpha = 0.5
+    alpha_0 = alpha * len(vocabulary)
+    rows, pvalues = [], []
+    for word in vocabulary:
+        y1, y2 = int(mine[word]), int(theirs[word])
+        if y1 + y2 < minimum:
+            continue
+        left = (y1 + alpha) / max(1e-9, n_me + alpha_0 - y1 - alpha)
+        right = (y2 + alpha) / max(1e-9, n_peer + alpha_0 - y2 - alpha)
+        sigma = math.sqrt(1 / (y1 + alpha) + 1 / (y2 + alpha))
+        z = (math.log(left) - math.log(right)) / sigma
+        rows.append({'word': word, 'me': y1, 'peer': y2,
+                     'delta': round(math.log(left) - math.log(right), 4), 'z': round(float(z), 3)})
+        pvalues.append(float(2 * ndtr(-abs(z))))
+    if not rows:
+        if stats is not None:
+            stats['tested'] = 0
+        return []
+    order = sorted(range(len(rows)), key=lambda index: pvalues[index])
+    qvalues, running, total = [1.0] * len(rows), 1.0, len(rows)
+    if stats is not None:
+        stats['tested'] = total
+    for rank in range(total - 1, -1, -1):
+        index = order[rank]
+        running = min(running, pvalues[index] * total / (rank + 1))
+        qvalues[index] = running
+    for row, value in zip(rows, qvalues):
+        row['q'] = round(float(min(1.0, value)), 5)
+    return sorted(rows, key=lambda row: -abs(row['z']))[:40]
+
+
 def analyse(frame: pd.DataFrame, top: int = 30) -> dict:
     text = corpus(frame)
     if text.empty:
-        return {'messages': 0, 'tokens': 0, 'vocabulary': 0, 'top': [], 'months': [],
+        return {'messages': 0, 'tokens': 0, 'vocabulary': 0, 'top': [], 'months': [], 'log_odds': [],
+                'log_odds_tested': 0,
+                'tokens_me': 0, 'tokens_peer': 0,
                 'per_month': {}, 'emoji': [], 'emoji_total': 0, 'phrases': []}
     whole = count(list(zip(text.sender, text.text)))
     hit = Counter()
@@ -133,8 +178,13 @@ def analyse(frame: pd.DataFrame, top: int = 30) -> dict:
             'me': [{'word': word, 'count': n} for word, n in counts['me'].most_common(8)],
             'peer': [{'word': word, 'count': n} for word, n in counts['peer'].most_common(8)],
         }
+    odds_stats: dict = {}
     return {'messages': int(len(text)), 'tokens': int(total_tokens), 'vocabulary': int(len(whole['overall'])),
             'tokens_me': int(sum(whole['me'].values())), 'tokens_peer': int(sum(whole['peer'].values())),
+            'log_odds': log_odds(whole['me'], whole['peer'],
+                                 int(sum(whole['me'].values())), int(sum(whole['peer'].values())),
+                                 stats=odds_stats),
+            'log_odds_tested': odds_stats.get('tested', 0),
             'top': top_rows, 'months': sorted(per_month), 'per_month': per_month,
             'emoji': [{'name': name, 'count': n} for name, n in whole['emoji'].most_common(12)],
             'emoji_total': int(sum(whole['emoji'].values())),

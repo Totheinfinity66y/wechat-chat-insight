@@ -6,5 +6,6 @@ dist/
 .pytest_cache/
 .venv/
 report/
+reports/
 *.log
 .DS_Store

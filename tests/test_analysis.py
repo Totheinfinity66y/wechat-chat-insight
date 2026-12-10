@@ -1,12 +1,17 @@
 import pandas as pd
 import pytest
 
-from wechat_insight import analysis, conclusions, sample
+from wechat_insight import analysis, conclusions, hypothesis, sample
 
 
 @pytest.fixture(scope='module')
-def bundle():
-    frame = analysis.prepare(sample.frame(days=90, seed=3))
+def demo_frame():
+    return analysis.prepare(sample.frame(days=90, seed=3))
+
+
+@pytest.fixture(scope='module')
+def bundle(demo_frame):
+    frame = demo_frame
     payload = analysis.build(frame, {'contact': '演示好友', 'nickname': '演示好友', 'remark': '演示好友',
                                      'wxid': 'demo', 'shards': ['demo'], 'wal_pages': 0,
                                      'source': '演示数据', 'timezone': 'Asia/Shanghai'})
@@ -19,6 +24,8 @@ def bundle():
         'circadian': conclusions.circadian(payload),
         'language': conclusions.language(payload),
     }
+    payload['hypotheses'] = hypothesis.build(payload, {'log_odds': [], 'tokens_me': 0, 'tokens_peer': 0}, frame)
+    payload['notation'] = hypothesis.notation()
     return payload
 
 
@@ -129,3 +136,46 @@ def test_conclusions_are_non_empty(bundle):
     for key in ('overview', 'response', 'sessions', 'burstiness', 'circadian', 'language'):
         assert bundle['conclusions'][key], key
         assert all(isinstance(line, str) and line for line in bundle['conclusions'][key])
+
+
+def test_hypotheses_cover_every_section(bundle):
+    items = bundle['hypotheses']
+    assert [item['code'] for item in items] == [f'H{index}' for index in range(1, 9)]
+    assert [item['id'] for item in items] == [
+        'symmetry', 'initiation', 'response', 'burst', 'sync', 'trend', 'convergence', 'words']
+    for item in items:
+        assert item['null_tex'] and item['alt_tex']
+        assert item['test'] and item['plain']
+        assert item['decision'] in {'reject', 'retain', 'na'}
+        if item['p'] is not None:
+            assert 0.0 <= item['p'] <= 1.0
+            assert item['p_text']
+
+
+def test_symmetry_hypothesis_follows_the_data(bundle):
+    item = next(entry for entry in bundle['hypotheses'] if entry['id'] == 'symmetry')
+    meta = bundle['meta']
+    assert item['n'] == meta['me'] + meta['peer']
+    expected = 'reject' if item['p'] < 0.05 else 'retain'
+    assert item['decision'] == expected
+    sign = 1 if meta['me'] >= meta['peer'] else -1
+    assert item['effect_text'].startswith('+') == (sign > 0)
+
+
+def test_logrank_detects_a_clear_difference():
+    import numpy as np
+    fast = np.array([10, 20, 30, 40, 50, 60, 70, 80, 90, 100], dtype=float)
+    slow = fast * 20
+    events = np.ones(10, dtype=bool)
+    chi, p = hypothesis._logrank(fast, events, slow, events)
+    assert chi > 10
+    assert p < 0.01
+
+
+def test_mann_kendall_flags_a_monotone_series():
+    import numpy as np
+    rising = np.arange(60, dtype=float) + np.linspace(0, 10, 60)
+    z, p = hypothesis._mann_kendall(rising)
+    assert z > 3 and p < 1e-3
+    # A constant series has no variance left after the tie correction.
+    assert hypothesis._mann_kendall(np.full(60, 3.0)) is None

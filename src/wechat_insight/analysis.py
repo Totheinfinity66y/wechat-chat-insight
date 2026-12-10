@@ -123,6 +123,14 @@ def _opportunities(frame: pd.DataFrame, from_last: bool) -> pd.DataFrame:
                          'time': time, 'event': following - origin <= horizon})
 
 
+def response_times(frame: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Waiting time and event flag per responder, for survival comparisons."""
+    primary = _opportunities(frame, False)
+    return {person: (primary.loc[primary.responder.eq(person), 'time'].to_numpy(),
+                     primary.loc[primary.responder.eq(person), 'event'].to_numpy())
+            for person in PEOPLE}
+
+
 def response(frame: pd.DataFrame) -> dict:
     primary, alternative = _opportunities(frame, False), _opportunities(frame, True)
     result = []
@@ -214,9 +222,11 @@ def burstiness(frame: pd.DataFrame, simulations: int = 400, seed: int = 7) -> di
     percentiles = np.percentile(gaps, [10, 50, 90, 99])
     hist, edges = np.histogram(null, bins=22)
     return {'observed': round(observed, 3), 'null_mean': round(float(null.mean()), 3),
+            'null_sd': round(float(null.std(ddof=1)), 3) if len(null) > 1 else 0.0,
             'null_lo': round(float(np.percentile(null, 2.5)), 3),
             'null_hi': round(float(np.percentile(null, 97.5)), 3),
             'tail_p': round(float(p), 4), 'memory': round(memory, 3),
+            'p95': round(float(np.percentile(null, 95)), 3),
             'p10': int(percentiles[0]), 'p50': int(percentiles[1]), 'p90': int(percentiles[2]), 'p99': int(percentiles[3]),
             'zero_share': round(float(100 * np.mean(intra == 0)), 1),
             'intra_gaps': int(len(intra)), 'all_gaps': int(len(gaps)),
@@ -266,8 +276,11 @@ def circadian(frame: pd.DataFrame, simulations: int = 400, seed: int = 7) -> dic
             null.append(float(np.einsum('ij,ij->i', left, second[perm[selected]]).mean()))
         null = np.array(null)
         sync = {'value': round(same, 3), 'null_mean': round(float(null.mean()), 3),
+                'null_sd': round(float(null.std(ddof=1)), 3) if len(null) > 1 else 0.0,
                 'lo': round(float(np.percentile(null, 2.5)), 3), 'hi': round(float(np.percentile(null, 97.5)), 3),
-                'days': int(len(days))}
+                'p95': round(float(np.percentile(null, 95)), 3),
+                'p': round(float((1 + np.count_nonzero(null >= same)) / (simulations + 1)), 4),
+                'days': int(len(days)), 'null': [round(float(value), 4) for value in null]}
     peak = {person: int(max(range(24), key=lambda hour: hourly[person][hour])) if totals[person] else None
             for person in PEOPLE}
     return {'hourly': curve, 'heat': heat, 'sync': sync, 'peak': peak, 'totals': totals}

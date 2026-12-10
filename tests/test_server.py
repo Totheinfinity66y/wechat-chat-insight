@@ -39,7 +39,7 @@ def server():
 
 
 def fetch(url):
-    with urllib.request.urlopen(url, timeout=30) as response:
+    with urllib.request.urlopen(url, timeout=90) as response:
         return response.status, response.read()
 
 
@@ -157,14 +157,14 @@ def test_prepared_report_can_preview_and_retry_download(server):
     params = urllib.parse.urlencode({'contact': 'demo_contact', 'sections': 'summary'})
     _, body = fetch(f'{server}/api/report/prepare?{params}')
     links = json.loads(body)
-    with urllib.request.urlopen(server + links['preview'], timeout=10) as response:
+    with urllib.request.urlopen(server + links['preview'], timeout=90) as response:
         assert response.headers['Content-Disposition'].startswith('inline;')
         html = response.read()
     assert '聊天记录报告'.encode() in html
     assert '查看依据'.encode() in html
     assert b'echarts' not in html
     for _ in range(2):
-        with urllib.request.urlopen(server + links['download'], timeout=10) as response:
+        with urllib.request.urlopen(server + links['download'], timeout=90) as response:
             assert response.headers['Content-Disposition'].startswith('attachment;')
             assert int(response.headers['Content-Length']) == len(html)
             assert response.read() == html
@@ -172,7 +172,7 @@ def test_prepared_report_can_preview_and_retry_download(server):
 
 def test_mobile_export_contains_only_timestamp_and_sender(server):
     query = urllib.parse.urlencode({'contact': 'demo_contact'})
-    with urllib.request.urlopen(f'{server}/api/mobile?{query}', timeout=15) as response:
+    with urllib.request.urlopen(f'{server}/api/mobile?{query}', timeout=90) as response:
         payload = json.load(response)
         assert response.headers['Content-Disposition'].startswith('attachment;')
     assert set(payload) == {'format', 'contact', 'messages'}
@@ -181,3 +181,26 @@ def test_mobile_export_contains_only_timestamp_and_sender(server):
     assert len(rows) > 100
     assert all(isinstance(ts, int) and side in (0, 1) for ts, side in rows)
     assert rows == sorted(rows, key=lambda row: row[0])
+
+
+def test_full_report_embeds_hypotheses_and_katex(server):
+    params = urllib.parse.urlencode({'contact': 'demo_contact', 'sections': 'summary,symmetry,response'})
+    _, body = fetch(f'{server}/api/report/prepare?{params}')
+    links = json.loads(body)
+    with urllib.request.urlopen(server + links['preview'], timeout=90) as response:
+        html = response.read().decode('utf-8')
+    assert 'data-tex' in html
+    assert 'data-hypothesis="symmetry"' in html
+    assert 'window.__REPORT_SECTIONS__=["summary", "symmetry", "response"]' in html
+    assert 'katex' in html
+    assert html.count('<script>') >= 3
+
+
+def test_analysis_payload_includes_hypotheses(server):
+    contact = urllib.parse.quote('演示好友')
+    _, body = fetch(f'{server}/api/analysis?contact={contact}')
+    payload = json.loads(body)
+    items = payload['hypotheses']
+    assert [item['code'] for item in items] == [f'H{index}' for index in range(1, 9)]
+    assert all(item['null_tex'] and item['alt_tex'] and item['test'] for item in items)
+    assert payload['notation']

@@ -23,6 +23,12 @@ def _profile(args):
 def cmd_contacts(args) -> int:
     if args.demo:
         items = sample.contacts()
+    elif getattr(args, 'qq', False):
+        from .qq_source import QQSource, load_profile
+        profile = load_profile(db=getattr(args, 'qq_db', None),
+                               key_file=getattr(args, 'qq_key_file', None),
+                               uin=getattr(args, 'qq_uin', None))
+        items = QQSource(profile).contacts()
     else:
         from .source import Source
         items = Source(_profile(args)).contacts()
@@ -38,7 +44,9 @@ def cmd_contacts(args) -> int:
 
 def cmd_serve(args) -> int:
     try:
-        httpd = serve(profile=args.profile, demo=args.demo, host=args.host, port=args.port)
+        httpd = serve(profile=args.profile, demo=args.demo, host=args.host, port=args.port,
+                      qq=getattr(args, 'qq', False), qq_db=getattr(args, 'qq_db', None),
+                      qq_key_file=getattr(args, 'qq_key_file', None), qq_uin=getattr(args, 'qq_uin', None))
     except OSError as error:
         print(f'无法启动本地服务（{args.host}:{args.port}）：{error}', file=sys.stderr)
         return 2
@@ -76,8 +84,16 @@ def _csv(path: Path, rows: list[dict], fields: list[str]) -> None:
 
 
 def cmd_export(args) -> int:
-    profile = None if args.demo else _profile(args)
-    state = State(profile=profile, demo=args.demo)
+    if args.demo:
+        state = State(profile=None, demo=True)
+    elif getattr(args, 'qq', False):
+        from .qq_source import QQSource, load_profile
+        profile = load_profile(db=getattr(args, 'qq_db', None),
+                               key_file=getattr(args, 'qq_key_file', None),
+                               uin=getattr(args, 'qq_uin', None))
+        state = State(profile=profile, source=QQSource(profile))
+    else:
+        state = State(profile=_profile(args))
     bundle = state.bundle(args.contact, args.start, args.end)
     payload = {key: value for key, value in bundle.items() if key != 'frame'}
 
@@ -100,16 +116,32 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_qq_key(args) -> int:
+    from .qq_key import extract_key, save_key
+    from .qq_source import locate
+    db = getattr(args, 'qq_db', None) or str(locate().db_path)
+    key = extract_key(db, verify_with=getattr(args, 'verify_with', None),
+                      log=lambda message: print(message, file=sys.stderr, flush=True))
+    path = save_key(key)
+    print(f'已提取 QQ 数据库密钥并保存到 {path}')
+    return 0
+
+
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog='wechat-insight', description='把一段微信聊天记录变成可核对的行为与用词分析。')
+    parser = argparse.ArgumentParser(prog='wechat-insight', description='把一段聊天记录变成可核对的行为与用词分析（支持微信与本机 QQ）。')
     parser.add_argument('--profile', help='微信密钥与配置目录，默认 ~/.wechat-cli')
     parser.add_argument('--demo', action='store_true', help='使用内置合成数据，不读取任何真实记录')
     sub = parser.add_subparsers(dest='command', required=True)
 
-    # 允许 --demo / --profile 写在子命令后面，且不覆盖全局值
+    # 允许 --demo / --profile / --qq* 写在子命令后面，且不覆盖全局值
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument('--profile', default=argparse.SUPPRESS, help='微信密钥与配置目录，默认 ~/.wechat-cli')
     common.add_argument('--demo', action='store_true', default=argparse.SUPPRESS, help='使用内置合成数据，不读取任何真实记录')
+    for target in (parser, common):
+        target.add_argument('--qq', action='store_true', default=argparse.SUPPRESS, help='使用本机 QQ 数据库（自动定位账号）')
+        target.add_argument('--qq-db', default=argparse.SUPPRESS, help='指定 nt_msg.db 路径')
+        target.add_argument('--qq-key-file', default=argparse.SUPPRESS, help='指定 QQ 数据库密钥文件')
+        target.add_argument('--qq-uin', default=argparse.SUPPRESS, help='存在多个 QQ 账号时指定 QQ 号')
 
     contacts = sub.add_parser('contacts', parents=[common], help='列出可分析的联系人')
     contacts.add_argument('-q', '--query', help='按备注名或昵称过滤')
@@ -132,6 +164,10 @@ def main(argv=None) -> int:
     export.add_argument('--end')
     export.add_argument('--sections', help='逗号分隔的章节键，默认全部；可用 ' + ', '.join(k for k, _ in report.SECTIONS))
     export.set_defaults(func=cmd_export)
+
+    qqkey = sub.add_parser('qq-key', parents=[common], help='从运行中的 QQ 提取数据库密钥（只读进程内存）')
+    qqkey.add_argument('--verify-with', help='用于校验的库，默认与 nt_msg.db 同目录的 settings.db')
+    qqkey.set_defaults(func=cmd_qq_key)
 
     args = parser.parse_args(argv)
     try:

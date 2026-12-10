@@ -42,7 +42,10 @@
 .hero-copy .lede { margin-bottom: 0; }
 .hero-range:empty { display: none; }
 .hero-range { margin-top: 10px; }
-.controls { grid-template-columns: minmax(200px, 1.6fr) repeat(2, minmax(130px, 1fr)) auto; }
+.controls { grid-template-columns: auto minmax(200px, 1.6fr) repeat(2, minmax(130px, 1fr)) auto; }
+.source-field { min-width: max-content; }
+.source-field .switch { height: 43px; align-items: center; align-self: flex-start; }
+.source-field .switch button { padding-block: 6px; }
 .setup-actions .plain { line-height: 1.8; }
 .setup-form { align-items: center; }
 .setup-form label { color: var(--muted); white-space: nowrap; }
@@ -75,11 +78,178 @@
 }
 
 @media (max-width: 900px) {
-  .controls { grid-template-columns: minmax(160px, 1.4fr) repeat(2, minmax(120px, 1fr)); }
+  .controls { grid-template-columns: auto minmax(160px, 1.4fr) repeat(2, minmax(120px, 1fr)); }
 }
 @media (max-width: 600px) {
   .hero-intro { padding: 21px 0 12px; }
   .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .source-field { grid-column: 1 / -1; }
   .setup-form { flex-wrap: wrap; }
   .setup-form label { flex-basis: 100%; }
 }
+
+/* ================= 假设检验版式（HYPOTHESIS LAYOUT） ================= */
+body { font-size: 16.5px; line-height: 1.85; }
+.lede { font-size: 17px; }
+.caption, .notes { font-size: 13.5px; line-height: 1.75; }
+.kpi .label { font-size: 15px; }
+.kpi .hint { font-size: 12.5px; }
+th, td { font-size: 14.5px; }
+thead th { font-size: 12.5px; }
+
+/* KaTeX */
+.katex { font-size: 1.08em; color: inherit; }
+.tex-block { display: block; overflow-x: auto; overflow-y: hidden; padding: 2px 0; scrollbar-width: none; }
+.tex-block::-webkit-scrollbar { display: none; height: 0; }
+.tex-block .katex-display { margin: 0; }
+.tex-inline .katex { font-size: 1em; }
+
+/* 每一条假设 */
+.hypothesis {
+  margin: 0 0 56px;
+  scroll-margin-top: 84px;
+  border-top: 1px solid var(--line);
+  padding-top: 34px;
+}
+.hypothesis:first-of-type { border-top: 0; }
+.hyp-head { max-width: 980px; }
+.hyp-head .eyebrow { font-size: 12px; letter-spacing: .2em; margin-bottom: 10px; }
+.hyp-head h2 {
+  font: 500 clamp(29px, 3.4vw, 41px)/1.35 var(--serif);
+  letter-spacing: -.03em; margin: 0 0 12px;
+}
+.hyp-question {
+  font-size: 17.5px; line-height: 1.85; color: var(--ink); margin: 0 0 20px; max-width: 46em;
+}
+.hyp-formulas {
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  padding: 18px 22px 16px; margin: 0 0 18px;
+}
+.hyp-formula { display: flex; gap: 16px; align-items: baseline; padding: 3px 0; }
+.hyp-tag {
+  flex: none; min-width: 30px; font: 600 14px/1.5 var(--sans); color: var(--muted);
+  letter-spacing: .04em;
+}
+.hyp-tag-alt { color: var(--accent); }
+.hyp-note { margin: 8px 0 0 46px; font-size: 13px; color: var(--muted); }
+.hyp-note:empty { display: none; }
+
+.hyp-facts {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px; margin: 0 0 14px;
+  background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+}
+.hyp-facts > div { background: var(--card); padding: 13px 16px; min-width: 0; }
+.hyp-facts .fact-wide { grid-column: span 2; }
+.hyp-facts dt { font-size: 11.5px; letter-spacing: .1em; color: var(--muted); margin-bottom: 5px; }
+.hyp-facts dd { margin: 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.hyp-facts dd strong { font: 500 19px/1.4 Georgia, var(--sans); font-variant-numeric: tabular-nums; }
+.hyp-facts dd small { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+.hyp-facts .fact-effect dd strong { color: var(--accent); }
+
+.verdict-pill {
+  display: inline-block; padding: 3px 12px; border-radius: 99px; font-size: 14px; font-weight: 600;
+  background: #eef1ec; color: var(--muted); border: 1px solid var(--line);
+}
+[data-decision="reject"] .verdict-pill { background: #eaf1ec; color: #2f6154; border-color: #c9ddd2; }
+[data-decision="retain"] .verdict-pill { background: #f5f1e6; color: #6f5f39; border-color: #e4dcc2; }
+[data-decision="na"] .verdict-pill { background: #f4efef; color: #8a6b70; border-color: #e7d8da; }
+
+.hyp-assumption {
+  font-size: 14px; line-height: 1.8; color: var(--muted); margin: 0 0 20px;
+  border-left: 2px solid var(--line); padding-left: 14px;
+}
+.hyp-assumption:empty { display: none; }
+
+.hyp-reading {
+  margin: 0 0 22px; padding: 18px 22px;
+  background: #f3efe6; border: 1px solid #e6ddcb; border-radius: 14px;
+}
+.hyp-reading p { margin: 0; font-size: 17px; line-height: 1.85; color: #4a453c; }
+
+.figure-group { display: grid; gap: 18px; margin: 0 0 8px; align-items: start; }
+.figure-group.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.figure-group.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.figure-group figure { margin: 0; }
+.figure-group .card { height: auto; }
+.figure-group .figure-head { margin-bottom: 14px; }
+.figure-group h3 { font-size: 18px; }
+.figure-group .chart { height: 340px; }
+.figure-group .chart.tall { height: 420px; }
+.figure-group .chart.clock { height: 330px; }
+.figure-group .chart.river { height: 380px; }
+.figure-group .chart.words-chart { height: 560px; }
+.figure-group .chart.language-chart { height: 520px; }
+.figure-group .balance-card { display: block; }
+.figure-group .balance-numbers strong { font-size: 38px; }
+
+.hyp-extra, .hyp-reading-more {
+  margin: 14px 0 0; padding: 12px 18px; border: 1px solid var(--line);
+  border-radius: 12px; background: var(--card);
+}
+.hyp-extra > summary, .hyp-reading-more > summary {
+  cursor: pointer; font-size: 14.5px; color: var(--muted);
+}
+.hyp-extra .extra-item {
+  margin: 10px 0 0; padding-left: 20px; position: relative; font-size: 14.5px; line-height: 1.75;
+}
+.hyp-extra .extra-item::before {
+  content: ''; position: absolute; left: 4px; top: .72em;
+  width: 7px; height: 7px; border-radius: 50%; background: #cfc8ba;
+}
+.hyp-extra .extra-item[data-pass="yes"]::before { background: var(--accent); }
+.hyp-reading-more .conclusions { margin-top: 12px; }
+
+.nav-inner { gap: 22px; }
+.nav-link { font-size: 13px; padding: 15px 0; }
+.section-head h2 { font-size: clamp(28px, 3.2vw, 38px); }
+.section-head.chapter h2 { font-size: clamp(28px, 3.4vw, 40px); }
+.section-head span { font-size: 13.5px; }
+.card h3 { font-size: 18px; }
+.conclusions { font-size: 14.5px; line-height: 1.8; }
+.method { font-size: 14.5px; }
+.appendix-item summary { font-size: 16px; }
+#word-odds-table td, #notation-table td { white-space: normal; }
+#notation-table .katex { font-size: 1.1em; }
+#notation-table td:first-child { width: 30%; }
+
+@media (max-width: 1100px) {
+  .figure-group.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .hyp-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .figure-group.two, .figure-group.three { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  .hyp-head h2 { font-size: 27px; }
+  .hyp-question { font-size: 16px; }
+  .hyp-formulas { padding: 14px 14px 12px; }
+  .hyp-note { margin-left: 0; }
+  .hyp-facts { grid-template-columns: minmax(0, 1fr); }
+  .hyp-facts .fact-wide { grid-column: auto; }
+  .hyp-reading { padding: 14px 16px; }
+  .hyp-reading p { font-size: 16px; }
+  .figure-group .chart { height: 310px; }
+  .figure-group .chart.tall { height: 360px; }
+  .figure-group .chart.language-chart { height: 460px; }
+}
+
+@media print {
+  .hypothesis { break-inside: avoid-page; border-top-color: #ccc; }
+  .hyp-formulas, .hyp-facts > div, .hyp-reading { background: white !important; }
+  .hyp-reading-more, .hyp-extra { break-inside: avoid; }
+  .hyp-reading-more[open] summary, .hyp-extra[open] summary { display: none; }
+}
+
+.rhythm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rhythm-grid .span-two { grid-column: 1 / -1; }
+.rhythm-grid .span-two .chart { height: 300px; }
+@media (max-width: 900px) { .rhythm-grid { grid-template-columns: minmax(0, 1fr); } .rhythm-grid .span-two { grid-column: auto; } }
+
+#notation-table th, #notation-table td { text-align: left; }
+#notation-table th:last-child, #notation-table td:last-child { text-align: left; }
+
+/* 导航条与公式块不显示原生滚动条，拖动/滑动仍可用 */
+.nav-inner { scrollbar-width: none; }
+.nav-inner::-webkit-scrollbar { display: none; height: 0; }

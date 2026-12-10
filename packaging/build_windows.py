@@ -98,9 +98,12 @@ def build(output: Path, vc_runtime: Path) -> Path:
             include_runtime(payload, vc_runtime)
             for distribution in packages:
                 include_package(payload, distribution)
-            for source in sorted(app.glob('*.py')) + sorted((app / 'static').glob('*')):
+            for source in sorted(app.glob('*.py')):
+                payload.write(source, f'{SITE}/wechat_insight/{source.name}')
+            for source in sorted((app / 'static').rglob('*')):
                 if source.is_file():
-                    payload.write(source, f'{SITE}/wechat_insight/{source.relative_to(app).as_posix()}')
+                    relative = source.relative_to(app / 'static').as_posix()
+                    payload.write(source, f'{SITE}/wechat_insight/static/{relative}')
             payload.write(PROJECT / 'LICENSE', 'ChatJournal-LICENSE.txt')
             payload.writestr('Runtime-Versions.txt', '\n'.join([
                 sys.version.splitlines()[0],
