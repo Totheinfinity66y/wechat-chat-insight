@@ -32,6 +32,7 @@
     <figure class="card span-two">
       <figcaption class="figure-head"><div><h3>每天谁说了多少</h3><p class="caption">上面是我，下面是对方；没聊天的日子也保留，方便看出空档</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></figcaption>
       <div class="chart river" id="chart-daily-line"></div>
+      <p class="caption" id="river-caption"></p>
       <p class="caption">纵轴按对数宽度取整。</p>
     </figure>
     <figure class="card">
@@ -234,6 +235,7 @@
     <figure class="card">
       <figcaption class="figure-head"><div><h3>一天里的活跃时段</h3><div class="switch" role="group" aria-label="小时图模式"><button data-hour="polar" aria-pressed="true">时钟</button><button data-hour="line" aria-pressed="false">折线</button></div></div></figcaption>
       <div class="chart clock" id="chart-hourly"></div>
+      <p class="caption" id="hourly-caption"></p>
       <p class="caption">按各自的消息总量归一化，便于比较形状。</p>
     </figure>
     <figure class="card">
@@ -244,6 +246,7 @@
     <figure class="card span-two">
       <figcaption class="figure-head"><div><h3>一周里的活跃分布</h3><p class="caption">每格是"这个星期几的这个小时"平均条数，颜色越深越活跃</p></div></figcaption>
       <div class="chart" id="chart-weekday"></div>
+      <p class="caption" id="weekday-caption"></p>
     </figure>
   </div>
   <details class="hyp-extra" data-field="extra" hidden></details>
@@ -275,6 +278,7 @@
     <figure class="card">
       <figcaption class="figure-head"><div><h3>每月聊天量</h3><p class="caption">不同月份的强度与活跃程度</p></div><div class="switch" role="group" aria-label="月度指标"><button data-month="avg" aria-pressed="true">日均</button><button data-month="total" aria-pressed="false">总量</button><button data-month="active" aria-pressed="false">活跃比例</button></div></figcaption>
       <div class="chart" id="chart-monthly-avg"></div>
+      <p class="caption" id="monthly-caption"></p>
       <p class="caption">比例按你选的日期范围计算；首尾月份可能不满整月。</p>
     </figure>
   </div>
@@ -306,6 +310,7 @@
     <figure class="card">
       <figcaption class="figure-head"><div><h3>三个指标的逐段走势</h3><p class="caption">上：功能词风格；中：字面相似度；下：语义相似度与错配基线</p></div></figcaption>
       <div class="chart language-chart" id="chart-language"></div>
+      <p class="caption" id="language-caption"></p>
       <p class="caption">横轴是第几天，每段跨越 3 天。虚线是"把两边错开一段时间再比"得到的基线。</p>
     </figure>
   </div>
@@ -338,6 +343,7 @@
     <figure class="card">
       <figcaption class="figure-head"><div><h3>最常出现的 20 个词</h3><div class="switch" role="group" aria-label="词频单位"><button data-word="raw" aria-pressed="true">次数</button><button data-word="rate" aria-pressed="false" disabled>每千词</button></div></div></figcaption>
       <div class="chart words-chart" id="chart-words"></div>
+      <p class="caption" id="words-caption"></p>
       <p class="caption" id="word-rate-note"></p>
     </figure>
     <figure class="card">
