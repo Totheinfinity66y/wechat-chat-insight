@@ -1,5 +1,6 @@
 import pandas as pd
 import pytest
+from datetime import datetime
 
 from wechat_insight import analysis, conclusions, hypothesis, sample
 
@@ -42,6 +43,42 @@ def test_daily_series_is_calendar_complete(bundle):
 def test_monthly_totals_match_daily(bundle):
     assert sum(row['total'] for row in bundle['monthly']) == sum(row['total'] for row in bundle['daily'])
     assert sum(row['total'] for row in bundle['daily']) == bundle['meta']['messages']
+
+
+def test_weekday_heat_uses_calendar_days(bundle):
+    heat = bundle['circadian']['heat']
+    assert sum(row['days'] for row in heat if row['hour'] == 0) == bundle['meta']['days']
+    for row in heat:
+        assert row['days'] >= row['active_days'] >= 0
+        if row['days'] == 0:
+            assert row['avg'] is None
+        else:
+            assert row['avg'] == round(row['n'] / row['days'], 2)
+
+
+def test_ma7_window_length(bundle):
+    daily = bundle['daily']
+    assert daily[0]['ma7_n'] == 1
+    assert daily[6]['ma7_n'] == 7
+    for index in range(6):
+        expected = sum(row['total'] for row in daily[:index + 1]) / (index + 1)
+        assert daily[index]['ma7'] == round(expected, 2)
+    for index in range(6, len(daily)):
+        expected = sum(row['total'] for row in daily[index - 6:index + 1]) / 7
+        assert daily[index]['ma7'] == round(expected, 2)
+
+
+def test_monthly_partial_flags():
+    frame = analysis.prepare(sample.frame(days=90, seed=3, end=datetime(2026, 12, 9)))
+    payload = analysis.build(frame, {'contact': '演示好友'})
+    months = payload['monthly']
+    assert months[0]['month'] == '2026-09' and months[0]['partial'] is True
+    assert months[-1]['month'] == '2026-12' and months[-1]['partial'] is True
+    for row in months[1:-1]:
+        assert row['partial'] is False
+    for row in months:
+        assert row['calendar_days'] <= row['month_days']
+    assert sum(row['total'] for row in months) == payload['meta']['messages']
 
 
 def test_sender_split_matches_meta(bundle):

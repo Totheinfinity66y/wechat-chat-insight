@@ -55,7 +55,8 @@ def daily_series(frame: pd.DataFrame) -> list[dict]:
     return [{'date': day.strftime('%Y-%m-%d'), 'total': int(total[day]), 'me': int(grouped['我'][day]),
              'peer': int(grouped['对方'][day]), 'text': int(text[day]),
              'system': int(total[day] - grouped['我'][day] - grouped['对方'][day]),
-             'ma7': round(float(rolling[day]), 2)} for day in index]
+             'ma7': round(float(rolling[day]), 2), 'ma7_n': min(7, position + 1)}
+            for position, day in enumerate(index)]
 
 
 def monthly_series(daily: list[dict]) -> list[dict]:
@@ -67,9 +68,12 @@ def monthly_series(daily: list[dict]) -> list[dict]:
     for month, part in frame.groupby('month'):
         peak = part.loc[part.total.idxmax()]
         top5 = part.total.nlargest(5).sum()
+        month_days = int(pd.Timestamp(month + '-01').days_in_month)
+        partial = pd.Timestamp(part.date.iloc[0]).day != 1 or pd.Timestamp(part.date.iloc[-1]).day != month_days
         out.append({'month': month, 'total': int(part.total.sum()), 'me': int(part.me.sum()),
                     'peer': int(part.peer.sum()), 'text': int(part.text.sum()),
                     'active_days': int((part.total > 0).sum()), 'calendar_days': int(len(part)),
+                    'month_days': month_days, 'partial': bool(partial),
                     'avg_active': round(float(part.loc[part.total > 0, 'total'].mean()), 1) if (part.total > 0).any() else 0.0,
                     'avg_day': round(float(part.total.mean()), 1),
                     'peak_date': peak.date, 'peak_total': int(peak.total),
@@ -301,10 +305,18 @@ def circadian(frame: pd.DataFrame, simulations: int = 400, seed: int = 7) -> dic
               'peer_pct': round(100 * hourly['对方'][hour] / totals['对方'], 2) if totals['对方'] else 0.0}
              for hour in range(24)]
     grid = frame.groupby(['dow', 'hour']).size().unstack(fill_value=0).reindex(index=range(7), columns=range(24), fill_value=0)
-    weekday_days = frame.date.dt.dayofweek.value_counts()
-    heat = [{'dow': int(dow), 'hour': int(hour), 'n': int(grid.loc[dow, hour]),
-             'avg': round(float(grid.loc[dow, hour] / max(1, weekday_days.get(dow, 1))), 2)}
-            for dow in range(7) for hour in range(24)]
+    calendar_dates = pd.date_range(frame.date.min(), frame.date.max(), freq='D', tz='Asia/Shanghai')
+    weekday_days = calendar_dates.day_of_week.value_counts()
+    active_weekday_days = frame.date.drop_duplicates().dt.day_of_week.value_counts()
+    heat = []
+    for dow in range(7):
+        days = int(weekday_days.get(dow, 0))
+        active_days = int(active_weekday_days.get(dow, 0))
+        for hour in range(24):
+            n = int(grid.loc[dow, hour])
+            heat.append({'dow': dow, 'hour': hour, 'n': n, 'days': days,
+                         'active_days': active_days,
+                         'avg': round(float(n / days), 2) if days else None})
 
     dates = pd.date_range(frame.date.min(), frame.date.max(), freq='D', tz='Asia/Shanghai')
     full = pd.MultiIndex.from_product([dates, range(24)], names=['date', 'hour'])

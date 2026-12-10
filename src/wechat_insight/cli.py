@@ -105,10 +105,10 @@ def cmd_export(args) -> int:
 
     serializable = json.loads(json.dumps(payload, ensure_ascii=False, default=str))
     (out / 'analysis.json').write_text(json.dumps(serializable, ensure_ascii=False, indent=2), encoding='utf-8')
-    _csv(out / '日统计.csv', bundle['daily'], ['date', 'total', 'me', 'peer', 'system', 'text', 'ma7'])
+    _csv(out / '日统计.csv', bundle['daily'], ['date', 'total', 'me', 'peer', 'system', 'text', 'ma7', 'ma7_n'])
     _csv(out / '月统计.csv', bundle['monthly'],
-         ['month', 'total', 'me', 'peer', 'text', 'active_days', 'calendar_days', 'avg_active', 'avg_day',
-          'peak_date', 'peak_total', 'top5_share'])
+         ['month', 'total', 'me', 'peer', 'text', 'active_days', 'calendar_days', 'month_days', 'partial',
+          'avg_active', 'avg_day', 'peak_date', 'peak_total', 'top5_share'])
     _csv(out / '词频.csv', bundle['words']['top'], ['word', 'count', 'messages', 'me', 'peer', 'share'])
     print(f'已导出：{target}')
     print(f'包含章节：{", ".join(report.normalise(args.sections))}')

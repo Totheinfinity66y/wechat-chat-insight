@@ -80,6 +80,18 @@ def test_analysis_payload(server):
     assert payload['story']
     assert all({'kicker', 'title', 'value', 'hint', 'basis'} <= set(item) for item in payload['story'])
     assert payload['rhythm']['gaps'] > 0
+    assert payload['daily'][0]['ma7_n'] == 1
+    assert isinstance(payload['monthly'][0]['partial'], bool)
+    assert payload['circadian']['heat'][0]['days'] > 0
+
+
+def test_theme_payload_fields(server):
+    contact = urllib.parse.quote('演示好友')
+    _, body = fetch(f'{server}/api/analysis?demo=1&contact={contact}')
+    payload = json.loads(body)
+    assert 'ma7_n' in payload['daily'][0]
+    assert 'partial' in payload['monthly'][0]
+    assert 'days' in payload['circadian']['heat'][0]
 
 
 def test_unknown_contact_returns_error(server):

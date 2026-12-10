@@ -1,5 +1,6 @@
 /* Chat insight dashboard: renders ECharts from /api/analysis. */
 const COLORS = { me: '#52786b', peer: '#a56c78', ink: '#373c37', muted: '#676b62', line: '#e3e1d8' };
+const decalHatch = {symbol: 'rect', symbolSize: 1, dashArrayX: [1, 0], dashArrayY: [2, 5], rotation: -Math.PI / 4, color: 'rgba(55,60,55,.28)'};
 const charts = [];
 const deferred = new Map();
 let currentData = null;
@@ -241,12 +242,24 @@ function renderBalance(data){
  const raw=rows.map(r=>num(r.me)===null||num(r.peer)===null?null:pct(+r.me,+r.peer));
  const mean=rows.map((r,i)=>{const a=rolling(rows,'me',i),b=rolling(rows,'peer',i);return a===null||b===null?null:pct(a,b);});
  if(!rows.length){placeholder('chart-balance','暂无日期记录。');return;}
- mount('chart-balance',{legend:{top:0,data:['每日比例','7 日加权比例']},tooltip:{trigger:'axis',valueFormatter:v=>v==null?'—':`${Number(v).toFixed(1)}%`},xAxis:baseTimeAxis(rows.map(r=>r.date)),yAxis:{...yAxis('我方占比'),min:0,max:100,axisLabel:{formatter:'{value}%',color:COLORS.muted}},series:[{name:'每日比例',type:'scatter',data:raw,symbolSize:6,itemStyle:{color:p=>p.value>=50?COLORS.me:COLORS.peer,opacity:.85},markArea:{silent:true,itemStyle:{color:'#edf1eb'},data:[[{yAxis:30},{yAxis:70}]]},markLine:{silent:true,symbol:'none',label:{show:false},lineStyle:{color:'#a29d91',type:'dashed'},data:[{yAxis:50}]}},{name:'7 日加权比例',type:'line',data:mean,showSymbol:false,connectNulls:false,lineStyle:{color:COLORS.ink,width:1.7},itemStyle:{color:COLORS.ink}}]});
+ const points=raw.map((v,i)=>v===null?null:{value:[rows[i].date,v,(num(rows[i].me)||0)+(num(rows[i].peer)||0)],
+   n:(num(rows[i].me)||0)+(num(rows[i].peer)||0),itemStyle:{color:v>=50?COLORS.me:COLORS.peer,opacity:.85}});
+ const maxN=Math.max(1,...points.filter(Boolean).map(p=>p.n));
+ const missing=[];let runStart=null;
+ rows.forEach((r,i)=>{const n=(num(r.me)||0)+(num(r.peer)||0);if(n===0){if(runStart===null)runStart=r.date;}else if(runStart!==null){missing.push([{xAxis:runStart},{xAxis:rows[i-1].date}]);runStart=null;}});
+ if(runStart!==null)missing.push([{xAxis:runStart},{xAxis:rows[rows.length-1].date}]);
+ mount('chart-balance',{legend:{top:0,data:['每日比例','7 日加权比例']},tooltip:{trigger:'axis',formatter:items=>{const i=items[0]?.dataIndex,r=rows[i];if(!r)return '';const n=(num(r.me)||0)+(num(r.peer)||0),v=n?100*num(r.me)/n:null,m=mean[i];return `${escapeHTML(r.date)}<br>我 ${fmt(r.me)} · 对方 ${fmt(r.peer)} · 可归属 ${fmt(n)}${n?'':'（无可归属消息）'}<br>每日比例：${v==null?'—':v.toFixed(1)+'%'}<br>7 日加权比例：${m==null?'—':m.toFixed(1)+'%'}${n?`<br>点大小按 ${fmt(n)} 条缩放`:''}`;}},xAxis:baseTimeAxis(rows.map(r=>r.date)),yAxis:{...yAxis('我方占比'),min:0,max:100,axisLabel:{formatter:'{value}%',color:COLORS.muted}},series:[{name:'每日比例',type:'scatter',data:points,symbolSize:(value,params)=>4+8*Math.sqrt((params.data?.n||value[2]||1)/maxN),itemStyle:{opacity:.85},markArea:{silent:true,itemStyle:{color:'#edf1eb'},data:[...missing,[{yAxis:30},{yAxis:70}]]},markLine:{silent:true,symbol:'none',label:{show:true,formatter:'50%（对等）',position:'insideEndTop',color:COLORS.muted,fontSize:10},lineStyle:{color:'#a29d91',type:'dashed'},data:[{yAxis:50}]}},{name:'7 日加权比例',type:'line',data:mean,showSymbol:false,connectNulls:false,lineStyle:{color:COLORS.ink,width:1.7},itemStyle:{color:COLORS.ink}}]});
+ const valid=rows.filter(r=>(num(r.me)||0)+(num(r.peer)||0)>0).length;
+ caption('balance-note',`点大小 = 当日可归属条数（我+对方）；灰带 = 无可归属消息的自然日（系统消息不计入）。共 ${valid} 天有效、${rows.length-valid} 天无可归属；7 日加权比例 = 7 日双方条数合计之比，从第 7 天开始，缺口不补；点色：≥50% 我方色，<50% 对方色。`);
 }
 function renderDaily(data){
  renderRiver(data);renderBalance(data);
  const rows=data.daily;
- mount('chart-daily-bar',{legend:{top:0},tooltip:{trigger:'axis'},xAxis:baseTimeAxis(rows.map(r=>r.date)),yAxis:{...yAxis('条'),min:0},series:[{name:'当日消息',type:'bar',data:rows.map(r=>r.total),itemStyle:{color:'#b7cbc2'},barMaxWidth:10},{name:'7 日均值',type:'line',data:rows.map(r=>r.ma7),showSymbol:false,lineStyle:{color:COLORS.me,width:2}}]});
+ if(!rows.length){placeholder('chart-daily-bar','暂无日期记录。');caption('daily-caption','');return;}
+ const active=rows.filter(r=>r.total>0).length;
+ const partialDays=rows.filter(r=>r.ma7_n<7).length;
+ caption('daily-caption',`共 ${rows.length} 个自然日，${active} 天有消息（${(100*active/rows.length).toFixed(1)}%）；${partialDays?`前 ${partialDays} 天为不足 7 天的部分窗口`:'没有部分窗口'}；0 点表示当日无消息。`);
+ mount('chart-daily-bar',{legend:{top:0},tooltip:{trigger:'axis',formatter:items=>{const r=rows[items[0]?.dataIndex];if(!r)return '';const lines=[escapeHTML(r.date),`当日消息：${fmt(r.total)} 条`,`我 ${fmt(r.me)} / 对方 ${fmt(r.peer)} / 纯文本 ${fmt(r.text)}`];if(r.total===0)lines.push('0 条（当日无消息）');if(num(r.ma7)!==null)lines.push(`7 日均值（${r.ma7_n}/7 天）：${r.ma7} 条/日`);return lines.join('<br>');}},xAxis:baseTimeAxis(rows.map(r=>r.date)),yAxis:{...yAxis('条/日'),min:0},series:[{name:'当日消息',type:'bar',data:rows.map(r=>r.total),itemStyle:{color:'#b7cbc2'},barMaxWidth:10},{name:'7 日均值',type:'line',data:rows.map(r=>r.ma7),showSymbol:false,lineStyle:{color:COLORS.me,width:2},markArea:{silent:true,itemStyle:{color:'rgba(82,120,107,.07)'},label:{show:true,position:'insideTop',formatter:'部分窗口（<7 天）',color:COLORS.muted,fontSize:10},data:[[{xAxis:rows[0].date},{xAxis:rows[Math.min(5,rows.length-1)].date}]]}},{name:'无消息日',type:'scatter',data:rows.map((r,i)=>r.total===0?[i,0]:null),symbolSize:4,itemStyle:{color:'#b7b3a8'},tooltip:{show:false}}]});
 }
 
 const heatPalette=['#ece7df','#dce8df','#b9d1c2','#8eb19f','#557f70','#355d51'];
@@ -269,31 +282,44 @@ function chooseDay(date){
 function renderCalendar(data){
  const months=monthList(data.daily), size=modes.calendar==='year'?1:3;
  $('calendar-months').hidden=modes.calendar==='year';$('calendar-year').hidden=modes.calendar!=='year';
- if(!months.length){$('calendar-months').textContent='没有可用的日期记录。';return;}
+ if(!months.length){$('calendar-months').textContent='没有可用的日期记录。';caption('calendar-note','');return;}
  const groups=modes.calendar==='year'?[...new Set(months.map(m=>m.slice(0,4)))]:Array.from({length:Math.ceil(months.length/size)},(_,i)=>months.slice(i*size,i*size+size));
  calendarPage=Math.max(0,Math.min(calendarPage,groups.length-1));const group=groups[calendarPage];
  $('calendar-prev').disabled=calendarPage===0;$('calendar-next').disabled=calendarPage===groups.length-1;
  $('calendar-range').textContent=Array.isArray(group)?`${group[0]}${group.length>1?' — '+group.at(-1):''}`:group;
+ const firstDay=data.daily[0].date,lastDay=data.daily[data.daily.length-1].date;
+ caption('calendar-note',`色阶为固定阈值（非线性）；浅灰 = 范围内 0 条，空白 = 范围外无观测；当前 ${firstDay} 至 ${lastDay}，共 ${fmt(data.meta.days)} 天、${fmt(data.meta.messages)} 条；周一在左。`);
  if(modes.calendar==='year'){
  const rows=data.daily.filter(r=>r.date.startsWith(group)), dom=$('chart-calendar');dom.style.minWidth='760px';dom.style.height='210px';
  const pieces=[{lte:0,color:heatPalette[0],label:'0'},{min:1,max:10,color:heatPalette[1],label:'1–10'},{min:11,max:50,color:heatPalette[2],label:'11–50'},{min:51,max:150,color:heatPalette[3],label:'51–150'},{min:151,max:300,color:heatPalette[4],label:'151–300'},{min:301,color:heatPalette[5],label:'301+'}];
- const chart=mount('chart-calendar',{tooltip:{formatter:p=>`${p.value[0]}：${p.value[1]} 条`},visualMap:{show:false,type:'piecewise',pieces},calendar:{range:group,top:30,left:40,right:25,cellSize:['auto',20],dayLabel:{firstDay:1,nameMap:['日','一','二','三','四','五','六'],color:COLORS.muted},monthLabel:{color:COLORS.muted,nameMap:'cn'},yearLabel:{show:false},splitLine:{show:false},itemStyle:{color:'#fffefa',borderWidth:2,borderColor:'#fffefa'}},series:[{type:'heatmap',coordinateSystem:'calendar',data:rows.map(r=>[r.date,r.total]),itemStyle:{borderRadius:2}}]});if(chart)chart.on('click',p=>chooseDay(p.value[0]));return;
+ const chart=mount('chart-calendar',{tooltip:{formatter:p=>{const item=p.data;return `${item.value[0]}：总 ${fmt(item.value[1])} 条（我 ${fmt(item.me)} / 对方 ${fmt(item.peer)} / 文本 ${fmt(item.text)}）`;}},visualMap:{show:false,type:'piecewise',pieces},calendar:{range:group,top:30,left:40,right:25,cellSize:['auto',20],dayLabel:{firstDay:1,nameMap:['日','一','二','三','四','五','六'],color:COLORS.muted},monthLabel:{color:COLORS.muted,nameMap:'cn'},yearLabel:{show:false},splitLine:{show:false},itemStyle:{color:'#fffefa',borderWidth:2,borderColor:'#fffefa'}},series:[{type:'heatmap',coordinateSystem:'calendar',data:rows.map(r=>({value:[r.date,r.total],me:r.me,peer:r.peer,text:r.text})),itemStyle:{borderRadius:2}}]});if(chart)chart.on('click',p=>chooseDay(p.value[0]));return;
  }
  const rowMap=new Map(data.daily.map(r=>[r.date,r]));
- $('calendar-months').innerHTML=group.map(m=>{const first=utcDate(m+'-01'),offset=(first.getUTCDay()+6)%7,days=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();let cells=['一','二','三','四','五','六','日'].map(d=>`<span class="weekday-label">${d}</span>`).join('')+'<span></span>'.repeat(offset);for(let d=1;d<=days;d++){const date=`${m}-${String(d).padStart(2,'0')}`,r=rowMap.get(date);if(!r){cells+='<span></span>';continue;}const level=heatLevel(r.total);cells+=`<button type="button" class="day-cell${dateNotes.has(date)?' has-note':''}" data-date="${date}" data-level="${level}" style="--heat:${heatPalette[level]}" aria-pressed="${date===selectedDay}" aria-label="${date}，${r.total} 条" title="${date} · ${r.total} 条">${d}</button>`;}return `<div><h3 class="month-title">${m.replace('-',' / ')}</h3><div class="month-days">${cells}</div></div>`;}).join('');
+ const monthMap=new Map(data.monthly.map(r=>[r.month,r]));
+ $('calendar-months').innerHTML=group.map(m=>{const first=utcDate(m+'-01'),offset=(first.getUTCDay()+6)%7,days=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();const stats=monthMap.get(m);const coverage=stats?(stats.partial?`覆盖 ${stats.calendar_days}/${stats.month_days} 天（部分月）`:`${stats.calendar_days} 天`)+` · ${fmt(stats.total)} 条 · ${stats.active_days}/${stats.calendar_days} 天有消息`:'覆盖信息不可用';let cells=['一','二','三','四','五','六','日'].map(d=>`<span class="weekday-label">${d}</span>`).join('')+'<span></span>'.repeat(offset);for(let d=1;d<=days;d++){const date=`${m}-${String(d).padStart(2,'0')}`,r=rowMap.get(date);if(!r){cells+='<span></span>';continue;}const level=heatLevel(r.total),label=`${date} · 总 ${fmt(r.total)} 条（我 ${fmt(r.me)} / 对方 ${fmt(r.peer)} / 文本 ${fmt(r.text)}）`;cells+=`<button type="button" class="day-cell${dateNotes.has(date)?' has-note':''}" data-date="${date}" data-level="${level}" style="--heat:${heatPalette[level]}" aria-pressed="${date===selectedDay}" aria-label="${escapeHTML(label)}" title="${escapeHTML(label)}">${d}</button>`;}return `<div><h3 class="month-title">${m.replace('-',' / ')}<small>${escapeHTML(coverage)}</small></h3><div class="month-days">${cells}</div></div>`;}).join('');
 }
 
 function renderMonthlyChart(data){
  const rows=data.monthly, mode=modes.month;
- const configs=mode==='total'?[['消息总数','total','#668e80']]:mode==='active'?[['活跃日占比',null,'#668e80']]:[['活跃日日均','avg_active','#668e80'],['自然日日均','avg_day','#c4cfc4']];
- if(!rows.length){caption('monthly-caption','');return;}
+ const configs=mode==='total'?[{name:'消息总数（条）',key:'total',color:'#668e80'}]
+   :mode==='active'?[{name:'活跃日占比（%）',key:null,color:'#668e80'}]
+   :[{name:'活跃日日均（条/活跃日）',key:'avg_active',color:'#668e80'},{name:'自然日日均（条/自然日）',key:'avg_day',color:'#c4cfc4'}];
+ if(!rows.length){caption('monthly-caption','');caption('monthly-note','');return;}
  const value=mode==='total'?r=>r.total:mode==='active'?r=>r.calendar_days?100*r.active_days/r.calendar_days:null:r=>r.avg_active;
  const best=rows.map(r=>({r,v:value(r)})).filter(x=>num(x.v)!==null).sort((a,b)=>b.v-a.v)[0];
- if(best) caption('monthly-caption', mode==='total'
-   ? `${best.r.month} 消息最多（${fmt(best.v)} 条）；柱长从 0 起算。`
-   : mode==='active' ? `${best.r.month} 活跃日占比最高（${best.v.toFixed(1)}%）。`
-   : `${best.r.month} 活跃日日均最高（${best.v} 条）；没有消息的自然日记 0，不参与“活跃日”均值。`);
- mount('chart-monthly-avg',{legend:{top:0},tooltip:{trigger:'axis',formatter:items=>{const r=rows[items[0].dataIndex];return `${escapeHTML(r.month)}<br>总量：${fmt(r.total)} 条<br>活跃日：${r.active_days}/${r.calendar_days}<br>活跃日日均：${r.avg_active}<br>自然日日均：${r.avg_day}`;}},xAxis:{type:'category',data:rows.map(r=>r.month),axisLabel:{color:COLORS.muted,hideOverlap:true},axisTick:{show:false}},yAxis:{...yAxis(mode==='active'?'%':'条'),min:0,...(mode==='active'?{max:100,axisLabel:{formatter:'{value}%'}}:{})},series:configs.map(([name,key,color])=>({name,type:'bar',data:rows.map(r=>key?r[key]:r.calendar_days?100*r.active_days/r.calendar_days:null),barMaxWidth:36,itemStyle:{color,borderRadius:[4,4,0,0]}}))});
+ if(best){
+   const coverage=`${best.r.active_days}/${best.r.calendar_days} 天有消息${best.r.partial?'（部分月）':''}`;
+   caption('monthly-caption', mode==='total'
+     ? `${best.r.month} 消息最多（${fmt(best.v)} 条）；该月 ${coverage}；柱长从 0 起算。`
+     : mode==='active' ? `${best.r.month} 活跃日占比最高（${best.v.toFixed(1)}%）；该月 ${fmt(best.r.total)} 条、${coverage}。`
+     : `${best.r.month} 活跃日日均最高（${best.v} 条）；该月总量 ${fmt(best.r.total)} 条、${coverage}；两条柱分母不同：活跃日 / 自然日。`);
+ }
+ const reference=mode==='avg'?data.meta.messages/data.meta.days:mode==='active'?100*rows.reduce((a,r)=>a+r.active_days,0)/Math.max(1,rows.reduce((a,r)=>a+r.calendar_days,0)):null;
+ mount('chart-monthly-avg',{legend:{top:0},tooltip:{trigger:'axis',formatter:items=>{const r=rows[items[0].dataIndex];return `${escapeHTML(r.month)}<br>总量：${fmt(r.total)} 条<br>活跃日：${r.active_days}/${r.calendar_days}<br>覆盖：${r.calendar_days}/${r.month_days} 天${r.partial?'（部分月）':''}<br>活跃日日均：${r.avg_active}<br>自然日日均：${r.avg_day}`;}},xAxis:{type:'category',data:rows.map(r=>r.month),axisLabel:{color:COLORS.muted,hideOverlap:true,formatter:(v,index)=>`${v.replace('-','/')}${rows[index]?.partial?'*':''}`},axisTick:{show:false}},yAxis:{...yAxis(mode==='active'?'%':mode==='total'?'条':'条/天'),min:0,...(mode==='active'?{max:100,axisLabel:{formatter:'{value}%'}}:{})},series:configs.map(({name,key,color},index)=>({name,type:'bar',itemStyle:{color},data:rows.map(r=>({value:key?r[key]:r.calendar_days?100*r.active_days/r.calendar_days:null,itemStyle:{color,borderRadius:[4,4,0,0],...(r.partial?{decal:decalHatch}:{})}})),barMaxWidth:36,...(index===0&&reference!==null?{markLine:{silent:true,symbol:'none',lineStyle:{color:COLORS.muted,type:'dashed'},label:{position:'insideMiddleTop',formatter:mode==='avg'?`全期自然日日均 ${reference.toFixed(2)} 条`:`全期活跃日占比 ${reference.toFixed(1)}%`,color:COLORS.muted,fontSize:10,backgroundColor:'rgba(255,254,250,.88)',padding:[2,4],borderRadius:2},data:[{yAxis:reference}]}}:{})}))});
+ const partial=rows.filter(r=>r.partial).map(r=>`${r.month}（覆盖 ${r.calendar_days}/${r.month_days} 天）`).join('、');
+ const method=mode==='avg'?'活跃日日均 = 月总量 ÷ 有消息天数；自然日日均 = 月总量 ÷ 覆盖自然日数；两条柱共用“条/天”轴，但分母不同。'
+   :mode==='active'?'活跃日占比 = 有消息天数 ÷ 覆盖自然日数。':'消息总数 = 当月全部消息条数。';
+ caption('monthly-note', `${method}${partial?`* 部分月：${partial}，柱体加斜纹理；总量与日均不可与整月直接比较。`:'没有部分月。'} 比例与日均均按所选日期范围计算。`);
 }
 function renderMonthly(data){
  renderMonthlyChart(data);
@@ -302,7 +328,8 @@ function renderMonthly(data){
 
 function renderPeaks(data){
  const top=[...data.daily].filter(r=>r.total>0).sort((a,b)=>b.total-a.total).slice(0,5);
- $('peak-timeline').innerHTML=[...top].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>`<div class="peak-item"><time>${escapeHTML(r.date)}</time><strong>${fmt(r.total)}</strong><small>我 ${fmt(r.me)} / 对方 ${fmt(r.peer)}</small></div>`).join('')||'<p class="caption">没有活跃日期。</p>';
+ const rankMap=new Map(top.map((r,index)=>[r.date,index+1])),total=num(data.meta.messages)||0;
+ $('peak-timeline').innerHTML=[...top].sort((a,b)=>a.date.localeCompare(b.date)).map(r=>`<div class="peak-item"><time>${escapeHTML(r.date)}</time><strong>${fmt(r.total)}</strong><small>第 ${rankMap.get(r.date)} 名 · 我 ${fmt(r.me)} / 对方 ${fmt(r.peer)} · 占全部 ${total?(100*r.total/total).toFixed(1):'0.0'}%</small></div>`).join('')||'<p class="caption">没有活跃日期。</p>';
  table('peak-table',['日期','消息总数','我','对方','纯文本'],top.map(r=>[r.date,fmt(r.total),fmt(r.me),fmt(r.peer),fmt(r.text)]));
  $('peak-notes').innerHTML='<h3>月度集中度</h3>'+data.monthly.map(r=>`<p class="caption">${escapeHTML(r.month)}：前 5 天占 ${(100*r.top5_share).toFixed(1)}%，活跃日日均 ${r.avg_active} 条，自然日日均 ${r.avg_day} 条。</p>`).join('');
 }
@@ -366,13 +393,12 @@ function renderBurst(data) {
 
 function renderHourly(data){
  const rows=data.circadian.hourly,polar=modes.hour==='polar',labels=rows.map(r=>String(r.hour).padStart(2,'0'));
- const series=[['我','me_pct',COLORS.me],['对方','peer_pct',COLORS.peer]].map(([name,key,color])=>({name,type:polar?'bar':'line',...(polar?{coordinateSystem:'polar',roundCap:true,barGap:'10%'}:{showSymbol:false,lineStyle:{color,width:2,type:name==='我'?'solid':'dashed'}}),data:rows.map(r=>r[key]),itemStyle:{color,opacity:.9}}));
- const peak=data.circadian.peak||{};
- const pct=(who,hour)=>num(rows[hour]?.[who==='我'?'me_pct':'peer_pct']);
- caption('hourly-caption', [['我','me_pct'],['对方','peer_pct']].map(([who,key])=>{const h=peak[who];const v=h==null?null:pct(who,h);return h==null?'':`${who}最活跃在 ${String(h).padStart(2,'0')}:00${v==null?'':`（占 ${v}%）`}`;}).filter(Boolean).join('，')+ (peak['我']==null&&peak['对方']==null?'':'；按各自总量归一化。'));
+ const series=[['我','me_pct',COLORS.me],['对方','peer_pct',COLORS.peer]].map(([name,key,color])=>({name,type:polar?'bar':'line',...(polar?{coordinateSystem:'polar',roundCap:true,barGap:'10%'}:{showSymbol:false,lineStyle:{color,width:2,type:name==='我'?'solid':'dashed'}}),data:rows.map(r=>r[key]),itemStyle:{color,opacity:.9,...(polar&&name==='对方'?{decal:decalHatch}:{})}}));
+ const peak=data.circadian.peak||{},totals=data.circadian.totals||{};
+ caption('hourly-caption', [['我','me'],['对方','peer']].map(([who,key])=>{const total=num(totals[who])||0,h=peak[who];if(!total)return `${who}无消息，占比不适用`;if(h==null)return `${who} ${fmt(total)} 条参与归一化`;const row=rows[h],pct=num(row[`${key}_pct`]);return `${who} ${fmt(total)} 条参与归一化，最活跃在 ${String(h).padStart(2,'0')}:00（${pct==null?'—':`${pct}%`}，${fmt(row[key])} 条）`;}).join('；')+'；0 点表示该小时无消息，不是缺失。');
  const max=Math.max(1,...rows.flatMap(r=>[r.me_pct,r.peer_pct]));
- const option=polar?{polar:{radius:['27%','72%'],center:['50%','53%']},angleAxis:{type:'category',data:labels,startAngle:90,clockwise:true,axisLabel:{interval:2,color:COLORS.muted,formatter:v=>v+':00'},axisLine:{lineStyle:{color:COLORS.line}},axisTick:{show:false},splitLine:{show:false}},radiusAxis:{min:0,max:Math.ceil(max/2)*2,axisLabel:{fontSize:9,color:COLORS.muted,formatter:'{value}%'},axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:COLORS.line,type:'dashed'}}}}:{xAxis:{type:'category',data:labels,axisLabel:{interval:2,color:COLORS.muted},axisTick:{show:false}},yAxis:yAxis('%')};
- mount('chart-hourly',{...option,legend:{top:0},tooltip:{trigger:polar?'item':'axis',valueFormatter:v=>`${v}%`},series});
+ const option=polar?{polar:{radius:['27%','72%'],center:['50%','53%']},angleAxis:{type:'category',data:labels,startAngle:90,clockwise:true,axisLabel:{interval:2,color:COLORS.muted,formatter:v=>v+':00'},axisLine:{lineStyle:{color:COLORS.line}},axisTick:{show:false},splitLine:{show:false}},radiusAxis:{min:0,max:Math.ceil(max/2)*2,axisLabel:{fontSize:9,color:COLORS.muted,formatter:'{value}%'},axisLine:{show:false},axisTick:{show:false},splitLine:{lineStyle:{color:COLORS.line,type:'dashed'}}}}:{xAxis:{type:'category',data:labels,axisLabel:{interval:2,color:COLORS.muted},axisTick:{show:false}},yAxis:{...yAxis('%'),min:0}};
+ mount('chart-hourly',{...option,legend:{top:0},tooltip:{trigger:polar?'item':'axis',formatter:params=>{const index=Array.isArray(params)?params[0]?.dataIndex:params.dataIndex,row=rows[index];if(!row)return '';return `${String(row.hour).padStart(2,'0')}:00<br>我：${fmt(row.me)} 条（${row.me_pct}%）<br>对方：${fmt(row.peer)} 条（${row.peer_pct}%）<br>合计：${fmt(row.me+row.peer)} 条`;}},series});
 }
 function renderSyncNull(data) {
   const sync = data.circadian?.sync;
@@ -409,27 +435,40 @@ function renderSyncNull(data) {
 function renderCircadian(data){
  renderHourly(data);
  renderSyncNull(data);
-  const values = data.circadian.heat.map((row) => [row.hour, row.dow, row.avg]);
-  const top = Math.max(...values.map((row) => Number(row[2])), 0.01);
   const dowNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-  const busiest = values.slice().sort((a, b) => Number(b[2]) - Number(a[2]))[0];
-  caption('weekday-caption', busiest && Number(busiest[2]) > 0
-    ? `${dowNames[busiest[1]]} ${busiest[0]} 时最活跃，平均每天 ${Number(busiest[2]).toFixed(2)} 条；颜色是顺序色阶，越深越忙。`
-    : '没有足够的活跃时段可以绘制。');
-  mount('chart-weekday', {
-    tooltip: { formatter: (params) => `${['周一', '周二', '周三', '周四', '周五', '周六', '周日'][params.value[1]]} ${params.value[0]} 时：每天平均 ${params.value[2]} 条` },
-    grid: { left: 46, right: 62, top: 14, bottom: 34, containLabel: true },
-    xAxis: { type: 'category', data: [...Array(24).keys()],
-      axisLabel: { color: COLORS.muted, interval: 5, fontSize: 10 }, axisTick: { show: false }, splitArea: { show: false } },
-    yAxis: { type: 'category', inverse:true, data: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
-      axisLabel: { color: COLORS.muted, fontSize: 11 }, axisTick: { show: false }, splitArea: { show: false } },
-    visualMap: { min: 0, max: top, calculable: false,
-      orient: 'vertical', right: 2, top: 'center', itemWidth: 10, itemHeight: 90,
-      textStyle: { color: COLORS.muted, fontSize: 10 },
-      formatter: (value) => Number(value).toFixed(2),
-      inRange: { color: ['#f4efe6', '#dbe7df', '#b3cec0', '#7fa596', '#4f7568'] } },
-    series: [{ type: 'heatmap', data: values, itemStyle: { borderColor: '#fffefa', borderWidth: 1.5 } }],
-  });
+  const heat = data.circadian.heat || [];
+  const values = heat.filter((row) => row.days > 0 && num(row.avg) !== null)
+    .map((row) => ({value: [row.hour, row.dow, row.avg], n: row.n, days: row.days, active_days: row.active_days}));
+  if (!values.length) {
+    placeholder('chart-weekday', '所选范围内没有可用的星期 × 小时数据。');
+    caption('weekday-caption', '');
+  } else {
+    const top = Math.max(...values.map((row) => Number(row.value[2])), 0.01);
+    const busiest = values.slice().sort((a, b) => Number(b.value[2]) - Number(a.value[2]))[0];
+    caption('weekday-caption', `${dowNames[busiest.value[1]]} ${String(busiest.value[0]).padStart(2, '0')} 时：平均 ${Number(busiest.value[2]).toFixed(2)} 条/天（该格合计 ${fmt(busiest.n)} 条；分母 ${busiest.days} 个${dowNames[busiest.value[1]]}）；颜色是顺序色阶，越深越忙。`);
+    mount('chart-weekday', {
+      tooltip: { formatter: (params) => {
+        const item = params.data;
+        return `${dowNames[item.value[1]]} ${String(item.value[0]).padStart(2, '0')} 时：平均 ${Number(item.value[2]).toFixed(2)} 条/天<br>该格合计 ${fmt(item.n)} 条；分母 ${item.days} 个${dowNames[item.value[1]]}（其中 ${item.active_days} 天有消息）`;
+      } },
+      grid: { left: 46, right: 62, top: 14, bottom: 34, containLabel: true },
+      xAxis: { type: 'category', data: [...Array(24).keys()],
+        axisLabel: { color: COLORS.muted, interval: 5, fontSize: 10 }, axisTick: { show: false }, splitArea: { show: false } },
+      yAxis: { type: 'category', inverse:true, data: dowNames,
+        axisLabel: { color: COLORS.muted, fontSize: 11 }, axisTick: { show: false }, splitArea: { show: false } },
+      visualMap: { min: 0, max: top, calculable: false,
+        orient: 'vertical', right: 2, top: 'center', itemWidth: 10, itemHeight: 90,
+        textStyle: { color: COLORS.muted, fontSize: 10 },
+        formatter: (value) => Number(value).toFixed(2),
+        inRange: { color: ['#f4efe6', '#dbe7df', '#b3cec0', '#7fa596', '#4f7568'] } },
+      series: [{ type: 'heatmap', data: values, itemStyle: { borderColor: '#fffefa', borderWidth: 1.5 } }],
+    });
+  }
+  const denominators = dowNames.map((name, dow) => {
+    const row = heat.find((item) => item.dow === dow);
+    return `${name} ${row ? row.days : 0}/${row ? row.active_days : 0}`;
+  }).join('、');
+  caption('weekday-note', `分母（自然日/其中有消息）：${denominators}。空白 = 所选范围内没有该星期几；0 条/天 = 有该星期几但该小时无消息。`);
   bullets('circadian-conclusions', data.conclusions.circadian);
 }
 
@@ -447,13 +486,16 @@ function renderLanguage(data){
  table('language-table',['指标','前半段中位数','后半段中位数','每周变化'],block.medians.map(r=>[r.metric,r.first,r.second,r.slope]));bullets('language-conclusions',data.conclusions.language);
 }
 function renderLandscape(data){
- const rows=data.daily,points=[],w=14;let skipped=0;
- for(let i=w-1;i<rows.length;i+=7){const win=rows.slice(i-w+1,i+1),active=win.filter(r=>r.total>0),gaps=active.slice(1).map((r,j)=>(utcDate(r.date)-utcDate(active[j].date))/86400000);if(gaps.length<3||win.some((r,j)=>j>0&&utcDate(r.date)-utcDate(win[j-1].date)!==86400000)){skipped++;continue;}const n=gaps.length,mu=gaps.reduce((a,b)=>a+b,0)/n,r=Math.sqrt(gaps.reduce((a,b)=>a+(b-mu)**2,0)/n)/mu;const B=(Math.sqrt(n+1)*r-Math.sqrt(n-1))/((Math.sqrt(n+1)-2)*r+Math.sqrt(n-1));points.push([win.reduce((a,b)=>a+Number(b.total),0)/w,B,win[0].date,win.at(-1).date,i]);}
- $('landscape-note').textContent=`14 个连续自然日窗口，每 7 天取样；有效窗口 ${points.length}，因活跃日间隔不足或日期不连续跳过 ${skipped}。活跃日间隔突发性与逐消息突发性不同；不作关系分类。`;
+ const rows=data.daily,points=[],skipped=[],w=14;let candidates=0;
+ for(let i=w-1;i<rows.length;i+=7){candidates++;const win=rows.slice(i-w+1,i+1),active=win.filter(r=>r.total>0),gaps=active.slice(1).map((r,j)=>(utcDate(r.date)-utcDate(active[j].date))/86400000);const total=win.reduce((a,b)=>a+Number(b.total),0),broken=win.some((r,j)=>j>0&&utcDate(r.date)-utcDate(win[j-1].date)!==86400000);if(gaps.length<3||broken){skipped.push({start:win[0].date,end:win[win.length-1].date,total,active:active.length,reason:gaps.length<3?'活跃日少于 4（间隔 <3）':'日期不连续'});continue;}const n=gaps.length,mu=gaps.reduce((a,b)=>a+b,0)/n,r=Math.sqrt(gaps.reduce((a,b)=>a+(b-mu)**2,0)/n)/mu;const B=(Math.sqrt(n+1)*r-Math.sqrt(n-1))/((Math.sqrt(n+1)-2)*r+Math.sqrt(n-1));points.push([total/w,B,win[0].date,win[win.length-1].date,i,total,active.length,n]);}
+ const reasonA=skipped.filter(s=>s.reason.startsWith('活跃日')).length,reasonB=skipped.length-reasonA;
+ $('landscape-note').textContent=`14 个连续自然日窗口，每 7 天取样；候选 ${candidates}，有效 ${points.length}，跳过 ${skipped.length}（活跃日少于 4：${reasonA}；日期不连续：${reasonB}）。相邻窗口重叠 7 天，点之间不独立；连线只表示时间顺序，不是趋势拟合；颜色浅→深 = 窗口时间从早到晚。活跃日间隔突发性与逐消息突发性不同；不作关系分类。`;
+ const skipEl=$('landscape-skipped');
+ if(skipEl){skipEl.hidden=!skipped.length;if(skipped.length)table('landscape-skipped',['窗口起','窗口止','14 日总量','活跃日数','跳过原因'],skipped.map(s=>[s.start,s.end,fmt(s.total),s.active,s.reason]));else skipEl.innerHTML='';}
  if(!points.length){placeholder('chart-landscape','没有足够的活跃日期估计有限样本突发性。');return;}
- const colors=points.map((_,i)=>{const t=i/Math.max(1,points.length-1);return `rgb(${Math.round(188-106*t)},${Math.round(172-52*t)},${Math.round(146-39*t)})`;});
+ const colors=points.map((_,i)=>heatPalette[Math.round(i/Math.max(1,points.length-1)*(heatPalette.length-1))]);
  const segments=[];for(let i=1;i<points.length;i++)if(points[i][4]-points[i-1][4]===7)segments.push({type:'line',silent:true,symbol:'none',data:[points[i-1],points[i]],lineStyle:{color:'#a6b6a8',width:1.5},tooltip:{show:false}});
- mount('chart-landscape',{grid:{left:10,right:25,top:24,bottom:38,containLabel:true},tooltip:{trigger:'item',formatter:p=>`${p.value[2]} — ${p.value[3]}<br>日均 ${p.value[0].toFixed(1)} 条<br>活跃日突发性 ${p.value[1].toFixed(3)}`},xAxis:{...yAxis(''),name:'日均消息数',nameLocation:'middle',nameGap:26,min:0},yAxis:{...yAxis('活跃日 Bₙ'),min:-1,max:1},series:[...segments,{type:'scatter',data:points.map((p,i)=>({value:p,itemStyle:{color:colors[i]},label:{show:i===0||i===points.length-1,formatter:i===0?'最早有效窗口':'最近有效窗口',position:i===0?'top':'left',align:i===0?'center':'right',distance:8,color:COLORS.muted,fontSize:10}})),symbolSize:10}]});
+ mount('chart-landscape',{grid:{left:10,right:25,top:24,bottom:38,containLabel:true},tooltip:{trigger:'item',formatter:p=>`${p.value[2]} — ${p.value[3]}<br>14 日总量 ${fmt(p.value[5])} 条<br>日均 ${p.value[0].toFixed(1)} 条<br>活跃日 ${p.value[6]} 天，间隔 ${p.value[7]} 个<br>活跃日突发性 ${p.value[1].toFixed(3)}`},xAxis:{...yAxis(''),name:'日均消息数',nameLocation:'middle',nameGap:26,min:0},yAxis:{...yAxis('活跃日 Bₙ'),min:-1,max:1},series:[...segments,{type:'scatter',data:points.map((p,i)=>({value:p,itemStyle:{color:colors[i]},label:{show:i===0||i===points.length-1,formatter:i===0?'最早有效窗口':'最近有效窗口',position:i===0?'top':'left',align:i===0?'center':'right',distance:8,color:COLORS.muted,fontSize:10}})),symbolSize:10,markLine:{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dashed'},label:{position:'insideEndTop',formatter:'B=0：与随机间隔水平相当',color:COLORS.muted,fontSize:10},data:[{yAxis:0}]}}]});
 }
 
 function wordDenominators(words){
