@@ -116,6 +116,45 @@ def test_censoring_happens_only_at_horizon(demo_frame):
     assert set(censored.unique()) == {12 * 3600}
 
 
+def test_response_censor_list_matches_counts(bundle):
+    for row in bundle['response']['by_person']:
+        assert len(row['censor']) == row['censored']
+        assert all(value == 720 for value in row['censor'])
+
+
+def test_session_intervals_bracket_exact_counts(bundle):
+    for row in bundle['sessions']['thresholds']:
+        for who, count, total, ci, n_total in (
+            ('我', row['init_me'], row['count'], row['init_me_ci'], row['count']),
+            ('对方', row['init_peer'], row['count'], row['init_peer_ci'], row['count']),
+            ('我发起且回应', row['me_both_n'], row['init_me'], row['me_both_ci'], row['init_me']),
+            ('对方发起且回应', row['peer_both_n'], row['init_peer'], row['peer_both_ci'], row['init_peer']),
+        ):
+            assert total == n_total
+            if total:
+                assert ci is not None, who
+                assert ci[0] <= 100 * count / total <= ci[1]
+
+
+def test_burst_null_bounds_cover_the_histogram(bundle):
+    row = bundle['burstiness']
+    assert row['null_min'] <= row['null_max']
+    assert row['null_min'] <= row['null_mean'] <= row['null_max']
+    for item in row['hist']:
+        assert row['null_min'] - 0.01 <= item['x'] <= row['null_max'] + 0.01
+
+
+def test_language_candidate_accounting(bundle):
+    block = bundle['language']
+    if not block['available']:
+        return
+    assert block['candidates'] == block['windows'] + block['skipped']
+    assert block['skipped_empty'] == block['candidates'] - block['blocks_with_text']
+    assert block['windows'] <= block['blocks_with_text'] <= block['candidates']
+    for row in block['blocks']:
+        assert row['me_messages'] + row['peer_messages'] > 0
+
+
 def test_gap_hist_covers_every_gap(bundle):
     rhythm = bundle['rhythm']
     assert sum(bucket['n'] for bucket in rhythm['hist']) == rhythm['gaps']

@@ -197,6 +197,7 @@ def response(frame: pd.DataFrame) -> dict:
             result.append({'name': person, 'opportunities': 0, 'censored': 0,
                            'median_min': None, 'within_1': 0.0, 'within_5': 0.0,
                            'within_30': 0.0, 'alt_within_5': 0.0, 'risk': [0, 0, 0], 'km': [],
+                           'censor': [],
                            'within_1_n': 0, 'within_5_n': 0, 'within_30_n': 0,
                            'within_1_ci': None, 'within_5_ci': None, 'within_30_ci': None})
             continue
@@ -218,6 +219,7 @@ def response(frame: pd.DataFrame) -> dict:
                        'within_1': within(60), 'within_5': within(300), 'within_30': within(1800),
                        'alt_within_5': round(float(alt_300), 1),
                        'risk': [int(part.time.ge(t).sum()) for t in (60, 300, 1800)],
+                       'censor': [round(float(t) / 60, 3) for t in part.loc[~part.event, 'time'].to_numpy()],
                        'within_1_n': counts[60], 'within_5_n': counts[300], 'within_30_n': counts[1800],
                        'within_1_ci': wilson_ci(counts[60], len(part)),
                        'within_5_ci': wilson_ci(counts[300], len(part)),
@@ -239,11 +241,22 @@ def sessions(frame: pd.DataFrame) -> dict:
             continue
         starts = stats.initiator.value_counts()
         both = stats.people.eq(2)
+        init_me = int(starts.get('我', 0))
+        init_peer = int(starts.get('对方', 0))
+        me_rows = stats.loc[stats.initiator.eq('我')]
+        peer_rows = stats.loc[stats.initiator.eq('对方')]
+        me_both_n = int(me_rows.people.eq(2).sum())
+        peer_both_n = int(peer_rows.people.eq(2).sum())
         out.append({'minutes': minutes, 'count': int(len(stats)),
-                    'init_me': int(starts.get('我', 0)), 'init_peer': int(starts.get('对方', 0)),
+                    'init_me': init_me, 'init_peer': init_peer,
                     'both_share': round(float(100 * both.mean()), 1),
                     'me_both': round(float(100 * stats.loc[stats.initiator.eq('我'), 'people'].eq(2).mean()), 1) if stats.initiator.eq('我').any() else 0.0,
                     'peer_both': round(float(100 * stats.loc[stats.initiator.eq('对方'), 'people'].eq(2).mean()), 1) if stats.initiator.eq('对方').any() else 0.0,
+                    'me_both_n': me_both_n, 'peer_both_n': peer_both_n,
+                    'init_me_ci': wilson_ci(init_me, len(stats)),
+                    'init_peer_ci': wilson_ci(init_peer, len(stats)),
+                    'me_both_ci': wilson_ci(me_both_n, len(me_rows)) if len(me_rows) else None,
+                    'peer_both_ci': wilson_ci(peer_both_n, len(peer_rows)) if len(peer_rows) else None,
                     'median_messages': int(stats['count'].median()), 'median_turns': int(stats.turns.median()),
                     'median_minutes': round(float(stats.duration.median()), 1)})
     return {'thresholds': out}
@@ -283,6 +296,8 @@ def burstiness(frame: pd.DataFrame, simulations: int = 400, seed: int = 7) -> di
     hist, edges = np.histogram(null, bins=22)
     return {'observed': round(observed, 3), 'null_mean': round(float(null.mean()), 3),
             'null_sd': round(float(null.std(ddof=1)), 3) if len(null) > 1 else 0.0,
+            'null_min': round(float(null.min()), 3), 'null_max': round(float(null.max()), 3),
+            'simulations': int(simulations),
             'null_lo': round(float(np.percentile(null, 2.5)), 3),
             'null_hi': round(float(np.percentile(null, 97.5)), 3),
             'tail_p': round(float(p), 4), 'memory': round(memory, 3),
@@ -345,6 +360,7 @@ def circadian(frame: pd.DataFrame, simulations: int = 400, seed: int = 7) -> dic
         null = np.array(null)
         sync = {'value': round(same, 3), 'null_mean': round(float(null.mean()), 3),
                 'null_sd': round(float(null.std(ddof=1)), 3) if len(null) > 1 else 0.0,
+                'simulations': int(simulations),
                 'lo': round(float(np.percentile(null, 2.5)), 3), 'hi': round(float(np.percentile(null, 97.5)), 3),
                 'p95': round(float(np.percentile(null, 95)), 3),
                 'p': round(float((1 + np.count_nonzero(null >= same)) / (simulations + 1)), 4),
@@ -371,6 +387,8 @@ def language(frame: pd.DataFrame) -> dict:
         return {'available': False, 'reason': '没有可用正文，无法做语言相似度分析。'}
     start = frame.date.min()
     text['block'] = (text.date - start).dt.days // 3
+    candidate_blocks = int((frame.date.max() - frame.date.min()).days // 3) + 1
+    blocks_with_text = int(text['block'].nunique())
     corpus = []
     for block, part in text.groupby('block'):
         if start + pd.Timedelta(days=3 * (int(block) + 1)) > frame.date.max() + pd.Timedelta(days=1):
@@ -424,13 +442,16 @@ def language(frame: pd.DataFrame) -> dict:
                         'second': round(float(np.median(second)), 3) if second.size else None,
                         'slope': round(float(slope), 3) if slope is not None else None})
     blocks = [{'day': days[i], 'block': block,
+               'me_messages': int(a[1]), 'peer_messages': int(b[1]),
                'style': round(float(values['style'][i]), 3) if np.isfinite(values['style'][i]) else None,
                'lexical': round(float(values['lexical'][i]), 3),
                'semantic': round(float(values['semantic'][i]), 3),
                'baseline': round(float(values['baseline'][i]), 3),
-               'excess': round(float(values['excess'][i]), 3)} for i, (block, _, _) in enumerate(corpus)]
+               'excess': round(float(values['excess'][i]), 3)} for i, (block, a, b) in enumerate(corpus)]
     return {'available': True, 'windows': len(corpus), 'messages': int(sum(a[1] + b[1] for _, a, b in corpus)),
             'text_pool': int(len(text)), 'components': components, 'blocks': blocks, 'medians': medians,
+            'candidates': candidate_blocks, 'blocks_with_text': blocks_with_text,
+            'skipped': candidate_blocks - len(corpus), 'skipped_empty': candidate_blocks - blocks_with_text,
             'first_block': str(start.date())}
 
 

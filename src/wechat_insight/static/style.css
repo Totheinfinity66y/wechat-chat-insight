@@ -242,6 +242,17 @@ thead th { font-size: 12.5px; }
   .hyp-reading-more[open] summary, .hyp-extra[open] summary { display: none; }
 }
 
+/* Evidence redesign: four language panels, risk table. */
+.language-chart { height: 660px; }
+.figure-group .chart.language-chart { height: 660px; }
+#km-risk-table { margin-top: 10px; font-size: 12.5px; }
+#km-risk-table th, #km-risk-table td { padding: 7px 8px; white-space: normal; }
+@media (max-width: 600px) {
+  .language-chart { height: 580px; }
+  .figure-group .chart.language-chart { height: 580px; }
+  #km-risk-table { font-size: 11.5px; }
+}
+
 .rhythm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rhythm-grid .span-two { grid-column: 1 / -1; }
 .rhythm-grid .span-two .chart { height: 300px; }

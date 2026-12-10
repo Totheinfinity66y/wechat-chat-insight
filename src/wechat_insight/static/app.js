@@ -27,6 +27,25 @@ const duration = (value) => {
   return `${(seconds / 86400).toFixed(1)} 天`;
 };
 const axisDate = (value) => value.slice(5).replace('-', '/');
+const personColor = (person, index = 0) => person === '对方' ? COLORS.peer : (person === '我' || person === '我方') ? COLORS.me : (index === 0 ? COLORS.me : COLORS.peer);
+const pctText = (value, digits = 1) => num(value) === null ? '—' : `${Number(value).toFixed(digits)}%`;
+const ciText = (ci) => Array.isArray(ci) && ci.length === 2 ? `${Number(ci[0]).toFixed(1)}–${Number(ci[1]).toFixed(1)}%` : '—';
+const groupTimes = (times) => {
+  const counts = new Map();
+  (times || []).forEach((time) => {
+    const value = num(time);
+    if (value !== null) counts.set(value, (counts.get(value) || 0) + 1);
+  });
+  return [...counts.entries()].sort((a, b) => a[0] - b[0]).map(([time, n]) => ({time, n}));
+};
+const kmValueAt = (points, time) => {
+  let value = null;
+  (points || []).forEach((point) => {
+    const at = num(point?.[0]), v = num(point?.[1]);
+    if (at !== null && v !== null && at <= time) value = v;
+  });
+  return value;
+};
 
 function mount(id, option) {
   const dom = $(id);
@@ -334,29 +353,107 @@ function renderPeaks(data){
  $('peak-notes').innerHTML='<h3>月度集中度</h3>'+data.monthly.map(r=>`<p class="caption">${escapeHTML(r.month)}：前 5 天占 ${(100*r.top5_share).toFixed(1)}%，活跃日日均 ${r.avg_active} 条，自然日日均 ${r.avg_day} 条。</p>`).join('');
 }
 
+function renderKmRisk(people) {
+  const el = $('km-risk-table');
+  if (!el) return;
+  if (!people.length) { el.innerHTML = ''; return; }
+  table('km-risk-table', ['接话方', '机会数', '右删失', '1 分钟风险集', '5 分钟风险集', '30 分钟风险集', '中位等待'], people.map((r) => {
+    const risk = Array.isArray(r.risk) ? r.risk : [0, 0, 0];
+    return [r.name, fmt(r.opportunities), fmt(r.censored), fmt(risk[0]), fmt(risk[1]), fmt(risk[2]),
+      num(r.median_min) === null ? '未降到 50%' : `${r.median_min} 分`];
+  }));
+}
 function renderKM(data){
  const people=data.response?.by_person||[], survival=modes.km==='survival';
- if(!people.some(r=>r.km?.length)){placeholder('chart-km','暂无有效的回复等待记录。');return;}
- const series=people.map((r,i)=>{const pts=(r.km||[]).filter(p=>num(p[0])!==null&&+p[0]>=0&&num(p[1])!==null).map(p=>[+p[0]+1,survival?+p[1]:1-p[1]]);if(pts.length&&pts[0][0]>1)pts.unshift([1,survival?1:0]);const isMe=r.name==='我'||r.name==='我方',color=r.name==='我'||r.name==='我方'?COLORS.me:r.name==='对方'?COLORS.peer:i===0?COLORS.me:COLORS.peer;return {name:r.name,type:'line',step:'end',showSymbol:false,data:pts,itemStyle:{color},lineStyle:{color,width:2,type:isMe?'solid':'dashed'}};});
+ if(!people.some(r=>r.km?.length)){placeholder('chart-km','暂无有效的回复等待记录。');caption('km-caption','');$('km-risk-table').innerHTML='';return;}
+ const series=people.map((r,i)=>{
+   const pts=(r.km||[]).filter(p=>num(p[0])!==null&&+p[0]>=0&&num(p[1])!==null).map(p=>[+p[0]+1,survival?+p[1]:1-p[1]]);
+   if(pts.length&&pts[0][0]>1)pts.unshift([1,survival?1:0]);
+   const color=personColor(r.name,i);
+   const item={name:r.name,type:'line',step:'end',showSymbol:false,data:pts,itemStyle:{color},lineStyle:{color,width:2,type:r.name==='我'||r.name==='我方'||i===0?'solid':'dashed'}};
+   const median=num(r.median_min);
+   if(median!==null&&median>0){
+     item.markLine={silent:true,symbol:'none',lineStyle:{color,type:'dashed',width:1},label:{show:false},data:[{xAxis:median+1}]};
+     item.markPoint={symbol:'circle',symbolSize:6,itemStyle:{color},label:{show:false},data:[{coord:[median+1,0.5]}]};
+   }
+   return item;
+ });
+ const censorSeries=people.flatMap((r,i)=>{
+   const groups=groupTimes(r.censor);
+   if(!groups.length)return [];
+   const color=personColor(r.name,i), data=groups.map((g)=>{
+     const value=kmValueAt(r.km,g.time);
+     return value===null?null:{value:[g.time+1,survival?value:1-value],censorN:g.n,person:r.name};
+   }).filter(Boolean);
+   return data.length?[{name:`${r.name}·删失`,type:'scatter',symbol:'rect',symbolSize:[4,14],silent:true,data,itemStyle:{color},label:{show:true,position:i===0?'left':'right',offset:[0,i===0?-8:8],color,fontSize:10,backgroundColor:'rgba(255,254,250,.85)',padding:[1,3],borderRadius:3,formatter:p=>`${r.name} 删失 ${p.data.censorN}`},labelLayout:{hideOverlap:true}}]:[];
+ });
+ const refs={name:'参照',type:'line',data:[],silent:true,tooltip:{show:false},markLine:{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dotted',width:1},label:{color:COLORS.muted,fontSize:10},data:[{xAxis:6,label:{formatter:'5 分钟',position:'insideEndTop'}},{xAxis:721,label:{show:false}},{yAxis:0.5,label:{formatter:'50%',position:'insideStartTop'}}]}};
  const max=Math.max(10,...series.flatMap(r=>r.data.map(p=>p[0])));
- mount('chart-km',{legend:{top:0},grid:{left:12,right:22,top:38,bottom:36,containLabel:true},tooltip:{trigger:'axis',formatter:items=>items.map(i=>`${i.marker}${escapeHTML(i.seriesName)}：${(i.value[0]-1).toLocaleString('zh-CN',{maximumFractionDigits:3})} 分钟 · ${(i.value[1]*100).toFixed(1)}%`).join('<br>')},xAxis:{type:'log',logBase:10,min:1,max:Math.pow(10,Math.ceil(Math.log10(max))),name:'分钟',nameLocation:'middle',nameGap:26,axisLabel:{color:COLORS.muted,hideOverlap:true,formatter:v=>{const t=v-1;return t>=1440?`${(t/1440).toFixed(1)}天`:t>=60?`${(t/60).toFixed(1)}h`:`${t}分`; }},splitLine:{show:false}},yAxis:{type:'value',min:0,max:1,axisLabel:{color:COLORS.muted,formatter:v=>`${Math.round(100*v)}%`},splitLine:{lineStyle:{color:COLORS.line}}},series});
+ mount('chart-km',{legend:{top:0,data:people.map(r=>r.name)},grid:{left:12,right:22,top:38,bottom:36,containLabel:true},tooltip:{trigger:'axis',formatter:items=>{
+   if(!items.length)return '';
+   const first=Array.isArray(items[0].value)?items[0].value[0]:items[0].axisValue;
+   const lines=[`等待 ${Number(first-1).toLocaleString('zh-CN',{maximumFractionDigits:3})} 分钟`];
+   items.forEach(item=>{
+     if(item.seriesName==='参照')return;
+     if(item.seriesName?.endsWith('·删失')){lines.push(`${item.marker}${escapeHTML(item.seriesName)}：${item.data.censorN} 次未接话`);return;}
+     if(Array.isArray(item.value))lines.push(`${item.marker}${escapeHTML(item.seriesName)}：${(item.value[1]*100).toFixed(1)}%`);
+   });
+   return lines.join('<br>');
+ }},xAxis:{type:'log',logBase:10,min:1,max:Math.pow(10,Math.ceil(Math.log10(max))),name:'分钟',nameLocation:'middle',nameGap:26,axisLabel:{color:COLORS.muted,hideOverlap:true,formatter:v=>{const t=v-1;return t>=1440?`${(t/1440).toFixed(1)}天`:t>=60?`${(t/60).toFixed(1)}h`:`${t}分`; }},splitLine:{show:false}},yAxis:{type:'value',min:0,max:1,name:survival?'未接话比例':'已接话比例',nameTextStyle:{color:COLORS.muted,fontSize:11},axisLabel:{color:COLORS.muted,formatter:v=>`${Math.round(100*v)}%`},splitLine:{lineStyle:{color:COLORS.line}}},series:[refs,...series,...censorSeries]});
+ const censored=people.map(r=>`${r.name} ${fmt(r.censored)}/${fmt(r.opportunities)}`).join('、');
+ const medians=people.map(r=>num(r.median_min)===null?`${r.name}未降到 50%`:`${r.name} ${r.median_min} 分`).join('、');
+ caption('km-caption', `右删失 ${censored}（均在 12 小时观察终点）；中位等待 ${medians}。竖线为按时间聚合的删失标记，横线为 5 分钟 / 12 小时 / 50% 参照；逐点 Greenwood 区间未绘制（未实现项）。`);
 }
 function renderResponse(data){
- const people=data.response.by_person;renderKM(data);
- $('response-highlights').innerHTML=[['within_1','1 分钟内'],['within_5','5 分钟内'],['within_30','30 分钟内']].map(([key,label])=>`<div class="response-stat"><small>${label}</small>${people.map((r,i)=>`<strong style="color:${r.name==='对方'?COLORS.peer:r.name==='我'||r.name==='我方'?COLORS.me:i===0?COLORS.me:COLORS.peer}">${escapeHTML(r.name)} ${num(r[key])===null?'—':`${escapeHTML(r[key])}%`}</strong>`).join('')}</div>`).join('');
+ const people=data.response.by_person;renderKM(data);renderKmRisk(people);
+ $('response-highlights').innerHTML=[['within_1','1 分钟内'],['within_5','5 分钟内'],['within_30','30 分钟内']].map(([key,label])=>`<div class="response-stat"><small>${label}</small>${people.map((r,i)=>`<strong style="color:${personColor(r.name,i)}">${escapeHTML(r.name)} ${num(r[key])===null?'—':`${escapeHTML(r[key])}%`}</strong>`).join('')}</div>`).join('');
  table('response-table',['接话方','机会数','右删失','中位等待（分）','1 分钟内','5 分钟内','30 分钟内','末条起算 5 分钟'],people.map(r=>[r.name,fmt(r.opportunities),fmt(r.censored),r.median_min??'—',`${r.within_1}%`,`${r.within_5}%`,`${r.within_30}%`,`${r.alt_within_5}%`]));bullets('response-conclusions',data.conclusions.response);
 }
 
 function renderSessionChart(data){
  const rows=data.sessions.thresholds,mode=modes.session;
- if(!rows.length){placeholder('chart-sessions','暂无会话数据。');return;}
- const labels=rows.map(r=>`${r.minutes} 分钟`), duration=mode==='duration';
- const values=rows.map(r=>mode==='init'?[r.count?100*r.init_me/r.count:null,r.count?100*r.init_peer/r.count:null]:[num(r.me_both),num(r.peer_both)]);
- $('session-caption').textContent=mode==='init'?'发起比例 = 发起次数 / 会话总数。':mode==='reply'?'使用后端返回的“发起且有回应”百分比，完整口径见附录。':'后端返回的全部会话持续时间中位数，未区分发起方。';
+ if(!rows.length){placeholder('chart-sessions','暂无会话数据。');caption('session-caption','');caption('session-ci-note','');return;}
+ const labels=rows.map(r=>`${r.minutes} 分钟 · n=${fmt(r.count)}`), duration=mode==='duration';
+ const initShare=(part,total)=>num(part)!==null&&num(total)>0?100*part/total:null;
+ const replyShare=(part,total)=>num(part)!==null&&num(total)>0?100*part/total:null;
+ const values=rows.map(r=>mode==='init'?[initShare(r.init_me,r.count),initShare(r.init_peer,r.count)]:mode==='reply'?[replyShare(r.me_both_n,r.init_me),replyShare(r.peer_both_n,r.init_peer)]:[num(r.me_both),num(r.peer_both)]);
+ const ciKeys=mode==='init'?['init_me_ci','init_peer_ci']:mode==='reply'?['me_both_ci','peer_both_ci']:null;
  const points=(i)=>values.map((r,j)=>[r[i],j]).filter(p=>p[0]!==null);
- const common={legend:{top:0},tooltip:{trigger:'item'},grid:{left:10,right:25,top:36,bottom:24,containLabel:true},xAxis:{...yAxis(duration?'分钟':'%'),min:0,...(!duration?{max:100,axisLabel:{formatter:'{value}%'}}:{})},yAxis:{type:'category',data:labels,inverse:true,axisTick:{show:false},axisLabel:{color:COLORS.muted}}};
- const series=duration?[{name:'持续时间中位数',type:'bar',data:rows.map(r=>r.median_minutes),barMaxWidth:18,itemStyle:{color:COLORS.me,borderRadius:[0,4,4,0]}}]:[{type:'custom',silent:true,renderItem:(p,api)=>{const a=api.coord([api.value(0),api.value(2)]),b=api.coord([api.value(1),api.value(2)]);return {type:'line',shape:{x1:a[0],y1:a[1],x2:b[0],y2:b[1]},style:{stroke:'#b6b5a9',lineWidth:2}};},data:values.map((r,i)=>[r[0],r[1],i]).filter(r=>r[0]!==null&&r[1]!==null),encode:{x:[0,1],y:2},tooltip:{show:false}},{name:'我',type:'scatter',data:points(0),symbolSize:12,itemStyle:{color:COLORS.me},tooltip:{formatter:p=>`我 · ${labels[p.value[1]]}：${p.value[0].toFixed(1)}%`}},{name:'对方',type:'scatter',data:points(1),symbolSize:10,symbol:'diamond',itemStyle:{color:COLORS.peer},tooltip:{formatter:p=>`对方 · ${labels[p.value[1]]}：${p.value[0].toFixed(1)}%`}}];
- mount('chart-sessions',{...common,series});
+ const common={legend:{top:0,data:duration?['持续时间中位数']:['我','对方']},tooltip:{trigger:'item'},grid:{left:10,right:25,top:36,bottom:24,containLabel:true},xAxis:{...yAxis(duration?'分钟':'%'),min:0,...(!duration?{max:100,axisLabel:{formatter:'{value}%'}}:{})},yAxis:{type:'category',data:labels,inverse:true,axisTick:{show:false},axisLabel:{color:COLORS.muted,fontSize:11}}};
+ const tip=(p)=>{
+   const index=Array.isArray(p.value)?p.value[1]:p.dataIndex, r=rows[index];
+   if(!r)return '';
+   const ci=(key)=>ciText(r[key]);
+   if(mode==='init')return `${r.minutes} 分钟 · ${fmt(r.count)} 段<br>我发起 ${fmt(r.init_me)} 段（${pctText(100*r.init_me/r.count)}，95% CI ${ci('init_me_ci')}）<br>对方发起 ${fmt(r.init_peer)} 段（${pctText(100*r.init_peer/r.count)}，95% CI ${ci('init_peer_ci')}）`;
+   if(mode==='reply')return `${r.minutes} 分钟<br>我发起 ${fmt(r.init_me)} 段，其中 ${fmt(r.me_both_n)} 段双方发言（${pctText(100*r.me_both_n/r.init_me)}，95% CI ${ci('me_both_ci')}）<br>对方发起 ${fmt(r.init_peer)} 段，其中 ${fmt(r.peer_both_n)} 段（${pctText(100*r.peer_both_n/r.init_peer)}，95% CI ${ci('peer_both_ci')}）`;
+   return `${r.minutes} 分钟 · ${fmt(r.count)} 段<br>持续时间中位数 ${r.median_minutes} 分钟（未附区间）`;
+ };
+ const series=duration?[{name:'持续时间中位数',type:'bar',data:rows.map(r=>r.median_minutes),barMaxWidth:18,itemStyle:{color:COLORS.me,borderRadius:[0,4,4,0]},tooltip:{formatter:tip}}]:[{type:'custom',silent:true,renderItem:(p,api)=>{const a=api.coord([api.value(0),api.value(2)]),b=api.coord([api.value(1),api.value(2)]);return {type:'line',shape:{x1:a[0],y1:a[1],x2:b[0],y2:b[1]},style:{stroke:'#b6b5a9',lineWidth:2}};},data:values.map((r,i)=>[r[0],r[1],i]).filter(r=>r[0]!==null&&r[1]!==null),encode:{x:[0,1],y:2},tooltip:{show:false}},{name:'我',type:'scatter',data:points(0),symbolSize:11,itemStyle:{color:COLORS.me},tooltip:{formatter:tip},markLine:mode==='init'?{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dashed'},label:{formatter:'50%',color:COLORS.muted,fontSize:10,position:'insideEndTop'},data:[{xAxis:50}]}:undefined},{name:'对方',type:'scatter',data:points(1),symbolSize:10,symbol:'diamond',itemStyle:{color:COLORS.peer},tooltip:{formatter:tip}}];
+ const ciSeries=ciKeys?[0,1].flatMap((i)=>{
+   const data=rows.map((r,j)=>{const ci=r[ciKeys[i]];return Array.isArray(ci)&&ci.length===2?[ci[0],ci[1],j]:null;}).filter(Boolean);
+   if(!data.length)return [];
+   const color=i===0?COLORS.me:COLORS.peer;
+   return [{type:'custom',silent:true,tooltip:{show:false},renderItem:(p,api)=>{
+     const lo=api.coord([api.value(0),api.value(2)]),hi=api.coord([api.value(1),api.value(2)]),cap=5;
+     return {type:'group',children:[
+       {type:'line',shape:{x1:lo[0],y1:lo[1],x2:hi[0],y2:hi[1]},style:{stroke:color,lineWidth:1.4,opacity:.85}},
+       {type:'line',shape:{x1:lo[0],y1:lo[1]-cap,x2:lo[0],y2:lo[1]+cap},style:{stroke:color,lineWidth:1.4}},
+       {type:'line',shape:{x1:hi[0],y1:hi[1]-cap,x2:hi[0],y2:hi[1]+cap},style:{stroke:color,lineWidth:1.4}}
+     ]};
+   },data}];
+ }):[];
+ mount('chart-sessions',{...common,series:[...series,...ciSeries]});
+ const present=rows.map(r=>r.minutes),missing=[15,30,60].filter(m=>!present.includes(m));
+ const missingText=missing.length?`未出现阈值：${missing.join('、')} 分钟（该阈值下没有可统计会话）。`:'';
+ const detail=rows.map(r=>{
+   if(mode==='init')return `${r.minutes} 分钟：我 ${fmt(r.init_me)}/${fmt(r.count)}（${pctText(100*r.init_me/r.count)}，95% CI ${ciText(r.init_me_ci)}），对方 ${fmt(r.init_peer)}/${fmt(r.count)}（${pctText(100*r.init_peer/r.count)}，95% CI ${ciText(r.init_peer_ci)}）`;
+   if(mode==='reply')return `${r.minutes} 分钟：我发起 ${fmt(r.init_me)} 段中 ${fmt(r.me_both_n)} 段双方发言（${pctText(100*r.me_both_n/r.init_me)}，95% CI ${ciText(r.me_both_ci)}），对方 ${fmt(r.init_peer)} 段中 ${fmt(r.peer_both_n)} 段（${pctText(100*r.peer_both_n/r.init_peer)}，95% CI ${ciText(r.peer_both_ci)}）`;
+   return `${r.minutes} 分钟：${fmt(r.count)} 段，中位 ${r.median_minutes} 分钟`;
+ }).join('；');
+ const base=mode==='init'?'发起比例 = 发起次数 / 会话总数。':mode==='reply'?'有回应比例 = 该方发起的会话中双方都发言的比例；分母是该方发起的会话数，不是会话总数。':'全部内部会话的持续时间中位数。';
+ const close=mode==='duration'?'未按发起方拆分，避免新增统计口径；持续时间中位数未附区间（未实现项）。':`误差线为 Wilson 95%，由精确 k/n 计算，点估计与区间使用同一 k/n。`;
+ caption('session-caption',`${base}${detail}。${missingText}${close}`);
+ caption('session-ci-note',mode==='duration'?'持续时间中位数未附区间（未实现项）；未按发起方拆分。':'误差线为 Wilson 95%（精确 k/n）；百分比点与区间使用同一分母。');
 }
 function renderSessions(data){
  const rows=data.sessions.thresholds;renderSessionChart(data);
@@ -365,19 +462,33 @@ function renderSessions(data){
 
 function renderBurst(data) {
   const row = data.burstiness;
-  if(!row?.hist?.length){placeholder('chart-burst','暂无突发性随机参照。');bullets('burst-conclusions',data.conclusions.burstiness);return;}
+  if(!row?.hist?.length){placeholder('chart-burst','暂无突发性随机参照。');caption('burst-caption','');bullets('burst-conclusions',data.conclusions.burstiness);return;}
+  const xs = row.hist.map((item) => num(item.x)).filter((value) => value !== null);
+  const lows = [...xs, num(row.null_min), num(row.null_lo), num(row.observed)].filter((value) => value !== null);
+  const highs = [...xs, num(row.null_max), num(row.null_hi), num(row.observed)].filter((value) => value !== null);
+  const low = Math.min(...lows), high = Math.max(...highs);
+  const pad = Math.max(0.002, (high - low) * 0.04);
   mount('chart-burst', {
-    tooltip: { trigger: 'axis' },
-    xAxis: { type: 'value', name: '突发性系数 B', nameTextStyle: { color: COLORS.muted }, min: Math.min(...row.hist.map((item) => item.x)) - 0.01,
-      max: Math.max(row.observed, row.null_hi) + 0.01, axisLabel: { color: COLORS.muted, formatter: (value) => value.toFixed(2) } },
+    tooltip: { trigger: 'axis', formatter: (items) => {
+      const item = items?.[0];
+      if (!item) return '';
+      return `B ≈ ${Number(item.axisValue).toFixed(3)}<br>随机次数 ${fmt(item.value)}`;
+    } },
+    grid: { left: 12, right: 22, top: 24, bottom: 40, containLabel: true },
+    xAxis: { type: 'value', name: '突发性系数 B', nameLocation: 'middle', nameGap: 28, nameTextStyle: { color: COLORS.muted }, min: low - pad, max: high + pad,
+      axisLabel: { color: COLORS.muted, formatter: (value) => value.toFixed(3) } },
     yAxis: { ...yAxis('随机次数'), min: 0 },
     series: [{
       type: 'bar', data: row.hist.map((item) => [item.x, item.n]),
       itemStyle: { color: '#b7cbc2' }, barWidth: '82%',
       markLine: {
-        symbol: 'none', label: { formatter: `观测 ${row.observed}`, color: COLORS.peer, fontSize: 11 },
-        lineStyle: { color: COLORS.peer, width: 2 },
-        data: [{ xAxis: row.observed }],
+        symbol: 'none', lineStyle: { width: 2 },
+        data: [
+          { xAxis: row.observed, lineStyle: { color: COLORS.peer, width: 2 },
+            label: { formatter: `观测 ${row.observed}`, color: COLORS.peer, fontSize: 11, position: 'insideEndTop' } },
+          { xAxis: row.null_mean, lineStyle: { color: '#8b8f85', type: 'dashed', width: 1 },
+            label: { formatter: `零分布均值 ${row.null_mean}`, color: COLORS.muted, fontSize: 10, position: 'insideEndBottom' } },
+        ],
       },
       markArea: {
         silent: true,
@@ -387,6 +498,9 @@ function renderBurst(data) {
       },
     }],
   });
+  const tail = num(row.tail_p);
+  const where = row.observed > row.null_hi ? '观测高于 95% 随机参照上界' : row.observed < row.null_lo ? '观测低于 2.5% 随机参照下界' : '观测落在 95% 随机参照区内';
+  caption('burst-caption', `观测 B = ${row.observed}；零分布均值 ${row.null_mean}、SD ${row.null_sd}、95% 分位 ${row.p95}、范围 ${row.null_min}–${row.null_max}（${fmt(row.simulations || 400)} 次重排）。单侧置换 p = ${tail === null ? '—' : tail.toFixed(4)}；${where}。`);
   bullets('burst-conclusions', data.conclusions.burstiness);
 }
 
@@ -404,6 +518,7 @@ function renderSyncNull(data) {
   const sync = data.circadian?.sync;
   if (!sync || !Array.isArray(sync.null) || !sync.null.length) {
     placeholder('chart-sync-null', '双方都有消息的日子太少，无法构造随机配对。');
+    caption('sync-caption', '');
     return;
   }
   const values = sync.null.slice().sort((a, b) => a - b);
@@ -413,23 +528,43 @@ function renderSyncNull(data) {
   values.forEach((value) => {
     counts[Math.min(bins - 1, Math.max(0, Math.floor((value - low) / width)))] += 1;
   });
-  const labels = counts.map((_, index) => (low + width * (index + 0.5)).toFixed(2));
-  const marker = Math.min(bins - 1, Math.max(0, Math.floor((sync.value - low) / width)));
+  const binData = counts.map((n, index) => ({ lo: low + index * width, hi: low + (index + 1) * width, n }));
+  const observed = num(sync.value);
+  const axisMin = Math.min(low, observed ?? low) - width * 0.6;
+  const axisMax = Math.max(high, observed ?? high) + width * 0.6;
+  const yMax = Math.max(1, ...counts);
   mount('chart-sync-null', {
-    grid: { left: 8, right: 16, top: 28, bottom: 26, containLabel: true },
-    tooltip: { trigger: 'item', formatter: (point) => `相似度 ${point.name} 附近：${point.value} 次` },
-    xAxis: { type: 'category', data: labels, axisTick: { show: false },
-      axisLabel: { color: COLORS.muted, interval: 3, fontSize: 10 } },
-    yAxis: { ...yAxis('次数'), min: 0 },
-    series: [{
-      type: 'bar', data: counts, barWidth: '84%', itemStyle: { color: '#b7cbc2' },
-      markLine: {
-        symbol: 'none', lineStyle: { color: COLORS.peer, width: 2 },
-        label: { formatter: `观测 ${sync.value.toFixed(3)}`, color: COLORS.peer, fontSize: 10, position: 'insideEndTop' },
-        data: [{ xAxis: marker }],
-      },
-    }],
+    grid: { left: 8, right: 16, top: 34, bottom: 34, containLabel: true },
+    tooltip: { trigger: 'item', formatter: (point) => {
+      const item = binData[point.dataIndex] || point.data;
+      if (!item || item.lo === undefined) return '';
+      return `重排 ρ ${Number(item.lo).toFixed(3)}–${Number(item.hi).toFixed(3)}<br>${fmt(item.n)} 次`;
+    } },
+    xAxis: { type: 'value', min: axisMin, max: axisMax, name: '重排相似度 ρ', nameLocation: 'middle', nameGap: 26,
+      nameTextStyle: { color: COLORS.muted, fontSize: 11 }, splitNumber: 4,
+      axisLabel: { color: COLORS.muted, fontSize: 10, formatter: (value) => Number(value).toFixed(2) } },
+    yAxis: { ...yAxis('重排次数'), min: 0, max: Math.max(10, Math.ceil(yMax * 1.1 / 10) * 10) },
+    series: [
+      { type: 'custom', data: binData, renderItem: (params, api) => {
+        const item = binData[params.dataIndex];
+        if (!item) return null;
+        const lo = api.coord([item.lo, 0]);
+        const hi = api.coord([item.hi, item.n]);
+        return { type: 'rect', shape: { x: lo[0], y: hi[1], width: Math.max(1, hi[0] - lo[0]), height: Math.max(0, lo[1] - hi[1]) },
+          style: { fill: '#b7cbc2' } };
+      } },
+      { name: '参照', type: 'line', data: [], silent: true, tooltip: { show: false },
+        markArea: { silent: true, itemStyle: { color: 'rgba(85,124,115,0.10)' },
+          label: { show: true, position: 'insideTop', color: COLORS.muted, fontSize: 10, formatter: '95% 随机参照' },
+          data: [[{ xAxis: sync.lo }, { xAxis: sync.hi }]] },
+        markLine: { silent: true, symbol: 'none',
+          data: [{ xAxis: observed, lineStyle: { color: COLORS.peer, width: 2 },
+            label: { formatter: `观测 ${observed === null ? '—' : observed.toFixed(3)}`, color: COLORS.peer, fontSize: 10, position: 'insideEndTop' } }] } },
+    ],
   });
+  const p = num(sync.p), lo = num(sync.lo), hi = num(sync.hi);
+  const where = observed === null ? '观测值缺失' : observed > hi ? '观测高于 97.5% 随机参照上界' : observed < lo ? '观测低于 2.5% 随机参照下界' : '观测落在 95% 随机参照区内';
+  caption('sync-caption', `${fmt(sync.days)} 个双方都有消息的自然日；同月 × 周末分层重排 ${fmt(sync.simulations || 400)} 次。观测 ρ = ${observed === null ? '—' : observed.toFixed(3)}；零分布均值 ${Number(sync.null_mean).toFixed(3)}，95% 分位 ${Number(sync.p95).toFixed(3)}，2.5%–97.5% 区间 ${lo === null ? '—' : lo.toFixed(3)}–${hi === null ? '—' : hi.toFixed(3)}；单侧置换 p = ${p === null ? '—' : p.toFixed(4)}。${where}。`);
 }
 
 function renderCircadian(data){
@@ -474,15 +609,59 @@ function renderCircadian(data){
 
 function renderLanguage(data){
  const block=data.language;
- if(!block.available){placeholder('chart-language',block.reason||'当前没有足够的语言分析数据。');caption('language-caption','');$('language-table').innerHTML='';bullets('language-conclusions',data.conclusions.language);return;}
- const days=block.blocks.map(r=>`第 ${r.day} 天`),titles=['功能词风格','字面相似度','语义相似度与错配基线'];
- const shapes={style:'circle',lexical:'triangle',semantic:'diamond',baseline:'rect'};
- const last=block.blocks[block.blocks.length-1];
- caption('language-caption',last&&num(last.semantic)!==null
-   ? `最近一段（第 ${last.day} 天）语义相似度 ${Number(last.semantic).toFixed(2)}${num(last.baseline)!==null?`，错配基线 ${Number(last.baseline).toFixed(2)}`:''}；线型与点形状同时区分系列，不只靠颜色。`
-   : '');
- const series=[['功能词风格','style',COLORS.me,0],['字面相似度','lexical','#a28d6b',1],['语义相似度','semantic',COLORS.peer,2],['语义错配基线','baseline','#96988e',2]].map(([name,key,color,index])=>({name,type:'line',xAxisIndex:index,yAxisIndex:index,data:block.blocks.map(r=>r[key]),showSymbol:true,symbolSize:5,symbol:shapes[key],connectNulls:false,lineStyle:{color,width:1.8,type:key==='baseline'?'dashed':'solid'},itemStyle:{color}}));
- mount('chart-language',{tooltip:{trigger:'axis'},legend:{top:0,textStyle:{fontSize:10}},title:titles.map((text,i)=>({text,left:10,top:`${8+i*30}%`,textStyle:{fontSize:12,fontWeight:500,color:COLORS.ink}})),grid:[{top:'13%',height:'23%',left:35,right:16},{top:'43%',height:'23%',left:35,right:16},{top:'73%',height:'20%',left:35,right:16}],xAxis:titles.map((_,i)=>({type:'category',gridIndex:i,data:days,axisLabel:{show:i===2,color:COLORS.muted,hideOverlap:true},axisTick:{show:false}})),yAxis:titles.map((_,i)=>({type:'value',gridIndex:i,min:0,max:1,splitNumber:2,axisLabel:{color:COLORS.muted},splitLine:{lineStyle:{color:COLORS.line}}})),series});
+ if(!block.available){placeholder('chart-language',block.reason||'当前没有足够的语言分析数据。');caption('language-caption','');caption('language-note','');$('language-table').innerHTML='';bullets('language-conclusions',data.conclusions.language);return;}
+ const blocks=block.blocks||[],days=blocks.map(r=>r.day);
+ const styleAllNull=blocks.length>0&&blocks.every(r=>num(r.style)===null);
+ const styleMissing=blocks.filter(r=>num(r.style)===null).length;
+ const excessAllZero=blocks.every(r=>{const v=num(r.excess);return v===null||Math.abs(v)<1e-12;});
+ const excessMax=Math.max(0,...blocks.map(r=>Math.abs(num(r.excess)||0)));
+ const excessLim=Math.max(0.01,excessMax*1.15);
+ const semanticValues=blocks.flatMap(r=>[num(r.semantic),num(r.baseline)]).filter(v=>v!==null);
+ const semanticMin=Math.min(0,...semanticValues);
+ const dayMin=Math.min(...days),dayMax=Math.max(...days);
+ const titles=['功能词风格','字面相似度','语义相似度与错配基线','语义超出量（semantic − baseline）'];
+ if(styleAllNull)titles[0]='功能词风格 · 无有效估计';
+ const shapes={style:'circle',lexical:'triangle',semantic:'diamond',baseline:'rect',excess:'roundRect'};
+ const last=blocks[blocks.length-1];
+ const parts=[];
+ if(last&&num(last.semantic)!==null)parts.push(`最近一段（第 ${last.day} 天）语义相似度 ${Number(last.semantic).toFixed(2)}${num(last.baseline)!==null?`，错配基线 ${Number(last.baseline).toFixed(2)}`:'，错配基线缺失'}${num(last.excess)!==null?`，超出量 ${Number(last.excess).toFixed(3)}`:''}`);
+ else parts.push('最近一段没有语义估计');
+ parts.push('第四面板是 semantic − baseline，零线表示无超出，负值表示低于错配基线');
+ parts.push('横轴按真实天数排布，未达标窗口留空，不压缩时间间隔');
+ caption('language-caption',parts.join('；')+'。');
+ const candidates=num(block.candidates), withText=num(block.blocks_with_text), skipped=num(block.skipped), empty=num(block.skipped_empty), windows=num(block.windows)??blocks.length;
+ const noteParts=[`候选 ${candidates===null?'—':fmt(candidates)} 个 3 天窗口（含无文字 ${empty===null?'—':fmt(empty)} 个，末尾不足 3 天的窗口也计入）`,`合格 ${fmt(windows)} 个，未画 ${skipped===null?'—':fmt(skipped)} 个`];
+ if(num(block.messages)!==null&&num(block.text_pool)!==null)noteParts.push(`参与文字 ${fmt(block.messages)}/${fmt(block.text_pool)} 条`);
+ if(num(block.components)!==null)noteParts.push(`语义 SVD ${fmt(block.components)} 维`);
+ if(styleAllNull)noteParts.push(`功能词风格 ${fmt(styleMissing)} 个窗口无有效估计，第一面板不画点`);
+ if(excessAllZero)noteParts.push('语义超出量全为 0，第四面板仅画零线');
+ caption('language-note',noteParts.join('；')+'。');
+ const series=[['功能词风格','style',COLORS.me,0],['字面相似度','lexical','#a28d6b',1],['语义相似度','semantic',COLORS.peer,2],['语义错配基线','baseline','#96988e',2],['语义超出量','excess','#8d756c',3]].map(([name,key,color,index])=>({
+   name,type:'line',xAxisIndex:index,yAxisIndex:index,
+   data:blocks.map(r=>{const value=num(r[key]);return value===null?null:[r.day,value];}),
+   showSymbol:true,symbolSize:5,symbol:shapes[key],connectNulls:false,
+   lineStyle:{color,width:1.8,type:key==='baseline'?'dashed':'solid'},itemStyle:{color},
+   ...(key==='excess'?{markLine:{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dashed',width:1},label:{formatter:'0',color:COLORS.muted,fontSize:9},data:[{yAxis:0}]}}:{})
+ }));
+ mount('chart-language',{
+   tooltip:{trigger:'axis',formatter:(params)=>{
+     const list=Array.isArray(params)?params:[params];
+     const day=num(list[0]?.axisValue);
+     const row=blocks.find(r=>r.day===day);
+     const lines=[`第 ${day===null?'—':fmt(day)} 天`];
+     list.forEach(item=>{
+       const value=Array.isArray(item.value)?num(item.value[1]):num(item.value);
+       if(value!==null)lines.push(`${item.marker}${escapeHTML(item.seriesName)}：${value.toFixed(3)}`);
+     });
+     if(row)lines.push(`文本量：我 ${fmt(row.me_messages)} 条 / 对方 ${fmt(row.peer_messages)} 条`);
+     return lines.join('<br>');
+   }},
+   legend:{top:0,type:'scroll',textStyle:{fontSize:10}},
+   title:titles.map((text,i)=>({text,left:10,top:`${5+i*22}%`,textStyle:{fontSize:12,fontWeight:500,color:COLORS.ink}})),
+   grid:[{top:'13%',height:'16%',left:40,right:30},{top:'35%',height:'16%',left:40,right:30},{top:'57%',height:'16%',left:40,right:30},{top:'79%',height:'13%',left:40,right:30}],
+   xAxis:titles.map((_,i)=>({type:'value',gridIndex:i,min:dayMin,max:dayMax,axisLabel:{show:i===3,color:COLORS.muted,hideOverlap:true,formatter:v=>`第 ${Number(v).toFixed(0)} 天`},axisTick:{show:false},axisLine:{show:i===3,lineStyle:{color:COLORS.line}},splitLine:{show:false}})),
+   yAxis:titles.map((_,i)=>({type:'value',gridIndex:i,min:i===3?-excessLim:i===2?semanticMin:0,max:i===3?excessLim:1,splitNumber:2,axisLabel:{color:COLORS.muted,fontSize:10},splitLine:{lineStyle:{color:COLORS.line}}})),
+   series});
  table('language-table',['指标','前半段中位数','后半段中位数','每周变化'],block.medians.map(r=>[r.metric,r.first,r.second,r.slope]));bullets('language-conclusions',data.conclusions.language);
 }
 function renderLandscape(data){
@@ -506,11 +685,25 @@ function renderWordChart(data){
  const words=data.words,top=(words?.top||[]).slice(0,20).reverse(),den=wordDenominators(words),rate=modes.word==='rate'&&den;
  document.querySelector('[data-word="rate"]').disabled=!den;
  $('word-rate-note').textContent=den?'每千词频率按双方各自的有效词总数归一化；词汇按合计原始次数选取。':'当前接口未提供双方各自有效词总数，仅展示原始次数；不以消息数冒充有效词分母。';
- if(!top.length){placeholder('chart-words','没有可用正文，无法统计词频。');caption('words-caption','');return;}
+ const byWord=new Map((words?.top||[]).map(r=>[r.word,r]));
+ caption('words-meta',den
+   ? `有效词次：我 ${fmt(den[0])} / 对方 ${fmt(den[1])}（合计 ${fmt(den[0]+den[1])}）；每千词 = 次数 ÷ 各自有效词次 × 1000。前 20 个词按双方合计次数选取；差异表按 abs(z) 另选，两者不是同一排序。`
+   : '当前接口未提供双方各自有效词总数，仅显示原始次数；前 20 个词按双方合计次数选取。');
+ if(!top.length){placeholder('chart-words','没有可用正文，无法统计词频。');caption('words-caption','');caption('words-meta','');return;}
  const lead=words.top[0];
- caption('words-caption', lead ? `「${lead.word}」出现 ${fmt(lead.count)} 次（我 ${fmt(lead.me)} / 对方 ${fmt(lead.peer)}），是记录里最常见的词；柱长从中间零线向两侧生长。` : '');
+ caption('words-caption', lead ? `「${lead.word}」出现 ${fmt(lead.count)} 次（我 ${fmt(lead.me)} / 对方 ${fmt(lead.peer)}），占全部词次 ${Number(lead.share).toFixed(2)}%，出现在 ${fmt(lead.messages)} 条消息里，是记录里最常见的词；柱长从中间零线向两侧生长。` : '');
  const a=top.map(r=>rate?1000*r.me/den[0]:Number(r.me)),b=top.map(r=>rate?1000*r.peer/den[1]:Number(r.peer)),lim=Math.max(1,...a,...b);
- mount('chart-words',{legend:{top:0},grid:{left:26,right:26,top:42,bottom:28,containLabel:true},tooltip:{trigger:'axis',formatter:items=>`${escapeHTML(items[0]?.axisValue)}<br>${items.map(i=>`${i.marker}${i.seriesName}：${Math.abs(i.value).toFixed(rate?2:0)}`).join('<br>')}`},xAxis:{type:'value',min:-lim,max:lim,axisLabel:{color:COLORS.muted,formatter:v=>Math.abs(v)},splitLine:{lineStyle:{color:COLORS.line}}},yAxis:{type:'category',data:top.map(r=>r.word),axisLabel:{color:COLORS.ink,width:80,overflow:'truncate'},axisTick:{show:false},axisLine:{show:false}},series:[{name:'我',type:'bar',stack:'mirror',data:a.map(v=>-v),barMaxWidth:15,itemStyle:{color:COLORS.me,borderRadius:[4,0,0,4]}},{name:'对方',type:'bar',stack:'mirror',data:b,barMaxWidth:15,itemStyle:{color:COLORS.peer,borderRadius:[0,4,4,0]}}]});
+ mount('chart-words',{legend:{top:0},grid:{left:26,right:26,top:42,bottom:28,containLabel:true},tooltip:{trigger:'axis',formatter:items=>{
+   const word=items[0]?.axisValue,row=byWord.get(word),lines=[escapeHTML(word)];
+   if(row){
+     lines.push(`我：${fmt(row.me)} 次${den?`（${(1000*row.me/den[0]).toFixed(2)}/千词）`:''}`);
+     lines.push(`对方：${fmt(row.peer)} 次${den?`（${(1000*row.peer/den[1]).toFixed(2)}/千词）`:''}`);
+     lines.push(`合计 ${fmt(row.count)} 次 · 占全部词次 ${Number(row.share).toFixed(2)}% · 出现在 ${fmt(row.messages)} 条消息`);
+   }else{
+     items.forEach(item=>lines.push(`${item.marker}${item.seriesName}：${Math.abs(item.value).toFixed(rate?2:0)}`));
+   }
+   return lines.join('<br>');
+ }},xAxis:{type:'value',min:-lim,max:lim,axisLabel:{color:COLORS.muted,formatter:v=>Math.abs(v)},splitLine:{lineStyle:{color:COLORS.line}}},yAxis:{type:'category',data:top.map(r=>r.word),axisLabel:{color:COLORS.ink,width:80,overflow:'truncate'},axisTick:{show:false},axisLine:{show:false}},series:[{name:'我',type:'bar',stack:'mirror',data:a.map(v=>-v),barMaxWidth:15,itemStyle:{color:COLORS.me,borderRadius:[4,0,0,4]}},{name:'对方',type:'bar',stack:'mirror',data:b,barMaxWidth:15,itemStyle:{color:COLORS.peer,borderRadius:[0,4,4,0]}}]});
 }
 function renderWordOdds(data) {
   const rows = data.words?.log_odds || [];
@@ -518,8 +711,12 @@ function renderWordOdds(data) {
   if (!el) return;
   if (!rows.length) {
     el.innerHTML = '<tbody><tr><td class="caption" style="text-align:left">重复出现的词太少，无法比较双方的用词倾向。</td></tr></tbody>';
+    caption('word-odds-note','重复出现的词太少，无法进行 BH-FDR 检验。');
     return;
   }
+  const tested = num(data.words?.log_odds_tested) ?? rows.length;
+  const significant = rows.filter((row) => num(row.q) !== null && Number(row.q) < 0.05).length;
+  caption('word-odds-note', `BH-FDR 受检 ${fmt(tested)} 个词；返回的 ${fmt(rows.length)} 个受检词中 q<0.05 的 ${fmt(significant)} 个；表内按 abs(z) 列前 ${Math.min(8, rows.length)} 个。z 为正表示我方更常用；δ 为点估计，未提供区间。`);
   table('word-odds-table', ['词', '我', '对方', 'z', 'q（校正）'],
     rows.slice(0, 8).map((row) => [row.word, fmt(row.me), fmt(row.peer), Number(row.z).toFixed(2), Number(row.q).toFixed(4)]));
 }
