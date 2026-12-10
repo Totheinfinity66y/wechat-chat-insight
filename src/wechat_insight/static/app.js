@@ -246,11 +246,11 @@ function renderBalance(data){
    n:(num(rows[i].me)||0)+(num(rows[i].peer)||0),itemStyle:{color:v>=50?COLORS.me:COLORS.peer,opacity:.85}});
  const maxN=Math.max(1,...points.filter(Boolean).map(p=>p.n));
  const missing=[];let runStart=null;
- rows.forEach((r,i)=>{const n=(num(r.me)||0)+(num(r.peer)||0);if(n===0){if(runStart===null)runStart=r.date;}else if(runStart!==null){missing.push([{xAxis:runStart},{xAxis:rows[i-1].date}]);runStart=null;}});
- if(runStart!==null)missing.push([{xAxis:runStart},{xAxis:rows[rows.length-1].date}]);
- mount('chart-balance',{legend:{top:0,data:['每日比例','7 日加权比例']},tooltip:{trigger:'axis',formatter:items=>{const i=items[0]?.dataIndex,r=rows[i];if(!r)return '';const n=(num(r.me)||0)+(num(r.peer)||0),v=n?100*num(r.me)/n:null,m=mean[i];return `${escapeHTML(r.date)}<br>我 ${fmt(r.me)} · 对方 ${fmt(r.peer)} · 可归属 ${fmt(n)}${n?'':'（无可归属消息）'}<br>每日比例：${v==null?'—':v.toFixed(1)+'%'}<br>7 日加权比例：${m==null?'—':m.toFixed(1)+'%'}${n?`<br>点大小按 ${fmt(n)} 条缩放`:''}`;}},xAxis:baseTimeAxis(rows.map(r=>r.date)),yAxis:{...yAxis('我方占比'),min:0,max:100,axisLabel:{formatter:'{value}%',color:COLORS.muted}},series:[{name:'每日比例',type:'scatter',data:points,symbolSize:(value,params)=>4+8*Math.sqrt((params.data?.n||value[2]||1)/maxN),itemStyle:{opacity:.85},markArea:{silent:true,itemStyle:{color:'#edf1eb'},data:[...missing,[{yAxis:30},{yAxis:70}]]},markLine:{silent:true,symbol:'none',label:{show:true,formatter:'50%（对等）',position:'insideEndTop',color:COLORS.muted,fontSize:10},lineStyle:{color:'#a29d91',type:'dashed'},data:[{yAxis:50}]}},{name:'7 日加权比例',type:'line',data:mean,showSymbol:false,connectNulls:false,lineStyle:{color:COLORS.ink,width:1.7},itemStyle:{color:COLORS.ink}}]});
+ rows.forEach((r,i)=>{const n=(num(r.me)||0)+(num(r.peer)||0);if(n===0){if(runStart===null)runStart=r.date;}else if(runStart!==null){missing.push([{xAxis:runStart,itemStyle:{color:'rgba(82,120,107,.12)'}},{xAxis:rows[i-1].date}]);runStart=null;}});
+ if(runStart!==null)missing.push([{xAxis:runStart,itemStyle:{color:'rgba(82,120,107,.12)'}},{xAxis:rows[rows.length-1].date}]);
+ mount('chart-balance',{legend:{top:0,data:['每日比例','7 日加权比例']},tooltip:{trigger:'axis',formatter:items=>{const i=items[0]?.dataIndex,r=rows[i];if(!r)return '';const n=(num(r.me)||0)+(num(r.peer)||0),v=n?100*num(r.me)/n:null,m=mean[i];return `${escapeHTML(r.date)}<br>我 ${fmt(r.me)} · 对方 ${fmt(r.peer)} · 可归属 ${fmt(n)}${n?'':'（无可归属消息）'}<br>每日比例：${v==null?'—':v.toFixed(1)+'%'}<br>7 日加权比例：${m==null?'—':m.toFixed(1)+'%'}${n?`<br>点大小按 ${fmt(n)} 条缩放`:''}`;}},xAxis:baseTimeAxis(rows.map(r=>r.date)),yAxis:{...yAxis('我方占比'),min:0,max:100,axisLabel:{formatter:'{value}%',color:COLORS.muted}},series:[{name:'每日比例',type:'scatter',data:points,symbolSize:(value,params)=>{const n=params?.data?.n ?? (Array.isArray(value)?value[2]:null) ?? 1;return 4+8*Math.sqrt(n/maxN);},itemStyle:{opacity:.85},markArea:{silent:true,itemStyle:{color:'#edf1eb'},data:[...missing,[{yAxis:30},{yAxis:70}]]},markLine:{silent:true,symbol:'none',label:{show:true,formatter:'50%（对等）',position:'insideEndTop',color:COLORS.muted,fontSize:10},lineStyle:{color:'#a29d91',type:'dashed'},data:[{yAxis:50}]}},{name:'7 日加权比例',type:'line',data:mean,showSymbol:false,connectNulls:false,lineStyle:{color:COLORS.ink,width:1.7},itemStyle:{color:COLORS.ink}}]});
  const valid=rows.filter(r=>(num(r.me)||0)+(num(r.peer)||0)>0).length;
- caption('balance-note',`点大小 = 当日可归属条数（我+对方）；灰带 = 无可归属消息的自然日（系统消息不计入）。共 ${valid} 天有效、${rows.length-valid} 天无可归属；7 日加权比例 = 7 日双方条数合计之比，从第 7 天开始，缺口不补；点色：≥50% 我方色，<50% 对方色。`);
+ caption('balance-note',`点大小 = 当日可归属条数（我+对方）；浅绿竖带 = 无可归属消息的自然日（系统消息不计入）；灰带 = 30%–70%（仅视觉参考）。共 ${valid} 天有效、${rows.length-valid} 天无可归属；7 日加权比例 = 7 日双方条数合计之比，从第 7 天开始，缺口不补；点色：≥50% 我方色，<50% 对方色。`);
 }
 function renderDaily(data){
  renderRiver(data);renderBalance(data);
@@ -632,7 +632,7 @@ function renderReplyBars(data) {
       color: colorOf(person, index), borderRadius: [0, 4, 4, 0],
       ...(person.name === '对方' ? { decal: { symbol: 'rect', dashArrayX: [1, 0], dashArrayY: [2, 4], rotation: -Math.PI / 4, color: 'rgba(255,255,255,.45)' } } : {}),
     },
-    label: { show: true, position: 'right', distance: 14, color: COLORS.muted, fontSize: 11, formatter: '{a} {c}%',
+    label: { show: true, position: 'right', distance: 14, offset: [0, -13], color: COLORS.muted, fontSize: 11, formatter: '{a} {c}%',
       backgroundColor: 'rgba(255,254,250,.9)', padding: [1, 3], borderRadius: 3 },
   }));
   const whiskers = people.map((person) => ({
