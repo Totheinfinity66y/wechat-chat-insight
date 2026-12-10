@@ -48,7 +48,7 @@ def test_sections_and_setup(server):
     payload = json.loads(body)
     assert status == 200
     assert len(payload['sections']) >= 8
-    assert payload['default'] == ['summary']
+    assert payload['default'] == ['story']
     status, body = fetch(f'{server}/api/setup')
     assert json.loads(body)['demo'] is True
 
@@ -73,9 +73,13 @@ def test_analysis_payload(server):
     assert status == 200
     assert payload['meta']['messages'] > 0
     for key in ('daily', 'monthly', 'response', 'sessions', 'burstiness', 'circadian', 'language',
-                'words', 'conclusions', 'notes'):
+                'words', 'conclusions', 'notes', 'story', 'rhythm'):
         assert key in payload
     assert payload['conclusions']['overview']
+    assert payload['conclusions']['story']
+    assert payload['story']
+    assert all({'kicker', 'title', 'value', 'hint', 'basis'} <= set(item) for item in payload['story'])
+    assert payload['rhythm']['gaps'] > 0
 
 
 def test_unknown_contact_returns_error(server):

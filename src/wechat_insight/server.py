@@ -100,10 +100,17 @@ class State:
             'language': conclusions.language(payload),
             'words': conclusions.words_section(keyword),
         }
+        story = conclusions.story(payload, keyword)
+        payload['conclusions']['story'] = story['lines']
+        payload['story'] = story['items']
         payload['words'] = keyword
         payload['hypotheses'] = hypothesis.build(payload, keyword, frame)
-        payload['takeaways'] = (hypothesis.takeaways(payload['hypotheses'], meta['contact'])
-                                or reader.takeaways(reader.timing_rows(frame), meta['contact']))
+        payload['takeaways'] = (
+            [{'label': item['kicker'], 'title': f'{item["title"]}：{item["value"]}',
+              'basis': item['basis']} for item in story['items']]
+            or hypothesis.takeaways(payload['hypotheses'], meta['contact'])
+            or reader.takeaways(reader.timing_rows(frame), meta['contact'])
+        )
         payload['notation'] = hypothesis.notation()
         payload['frame'] = frame
         with self.lock:

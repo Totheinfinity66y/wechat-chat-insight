@@ -10,6 +10,14 @@ const num = v => v == null || v === "" || !Number.isFinite(Number(v)) ? null : N
 const escapeHTML = v => String(v ?? "—").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[c]));
 const $ = (id) => document.getElementById(id);
 const fmt = (value) => Number(value).toLocaleString('zh-CN');
+const duration = (value) => {
+  const seconds = num(value);
+  if (seconds === null) return '—';
+  if (seconds < 90) return `${Math.round(seconds)} 秒`;
+  if (seconds < 3600) return `${(seconds / 60).toFixed(1)} 分钟`;
+  if (seconds < 86400) return `${(seconds / 3600).toFixed(1)} 小时`;
+  return `${(seconds / 86400).toFixed(1)} 天`;
+};
 const axisDate = (value) => value.slice(5).replace('-', '/');
 
 function mount(id, option) {
@@ -180,7 +188,10 @@ function renderRiver(data) {
   const values=key=>rows.map((r,i)=>modes.river==='mean'?rolling(rows,key,i):num(r[key]));
   const a=values('me'),b=values('peer'),max=Math.max(1,...a.filter(v=>v!==null),...b.filter(v=>v!==null));
   const lim=Math.ceil(max/Math.pow(10,Math.floor(Math.log10(max))))*Math.pow(10,Math.floor(Math.log10(max)));
-  const series=(name,arr,color,sign)=>({name,type:'line',data:arr.map(v=>v===null?null:sign*v),showSymbol:false,smooth:false,connectNulls:false,lineStyle:{color,width:1.7},itemStyle:{color},areaStyle:{color,opacity:.36,origin:0},emphasis:{focus:'series'}});
+  const single=rows.length===1;
+  const series=single
+    ?(name,arr,color,sign)=>({name,type:'bar',data:arr.map(v=>v===null?null:sign*v),barMaxWidth:54,itemStyle:{color,borderRadius:sign>0?[4,4,0,0]:[0,0,4,4]},emphasis:{focus:'series'}})
+    :(name,arr,color,sign)=>({name,type:'line',data:arr.map(v=>v===null?null:sign*v),showSymbol:false,smooth:false,connectNulls:false,lineStyle:{color,width:1.7},itemStyle:{color},areaStyle:{color,opacity:.36,origin:0},emphasis:{focus:'series'}});
   mount('chart-daily-line',{legend:{top:0,data:['我','对方']},grid:{left:12,right:18,top:45,bottom:24,containLabel:true},tooltip:{trigger:'axis',formatter:items=>`${escapeHTML(items[0]?.axisValue)}<br>${items.map(i=>`${i.marker}${i.seriesName}：${i.value==null?'—':Math.abs(i.value).toFixed(modes.river==='mean'?1:0)} 条`).join('<br>')}`},xAxis:{...baseTimeAxis(rows.map(r=>r.date)),axisLabel:{color:COLORS.muted,formatter:axisDate,hideOverlap:true}},yAxis:{...yAxis('条'),min:-lim,max:lim,axisLabel:{color:COLORS.muted,formatter:v=>Math.abs(v)},axisLine:{show:false}},series:[series('我',a,COLORS.me,1),series('对方',b,COLORS.peer,-1)]});
 }
 function renderBalance(data){
@@ -437,26 +448,80 @@ function renderWords(data,clouds){
  table('month-word-table',['月份','文本条数','有效词次','高频词'],(words.months||[]).map(m=>{const r=words.per_month[m];return [m,fmt(r.messages),fmt(r.tokens),r.top.slice(0,6).map(i=>`${i.word}(${i.count})`).join('、')];}));
 }
 
-function renderTakeaways(data) {
-  const container = $('takeaways');
-  $('reader-scope').textContent = `${data.meta.contact} · ${data.meta.first.slice(0, 10)} 至 ${data.meta.last.slice(0, 10)}`;
-  container.replaceChildren(...(data.takeaways || []).map((finding) => {
-    const card = document.createElement('article');
-    card.className = 'takeaway';
-    const label = document.createElement('p');
-    label.className = 'caption';
-    label.textContent = finding.label;
-    const title = document.createElement('h3');
-    title.textContent = finding.title;
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = '查看依据';
-    const basis = document.createElement('p');
-    basis.textContent = finding.basis;
-    details.append(summary, basis);
-    card.append(label, title, details);
-    return card;
-  }));
+function renderGaps(data) {
+  const rhythm = data.rhythm || {};
+  const rows = (rhythm.hist || []).filter((row) => row.n > 0);
+  if (!rows.length || !rhythm.gaps) {
+    placeholder('chart-gaps', '消息太少，无法估计间隔分布。');
+    $('gap-caption').textContent = '';
+    return;
+  }
+  const medianLabel = (rhythm.hist[rhythm.median_bucket] || {}).label;
+  const medianIndex = rows.findIndex((row) => row.label === medianLabel);
+  mount('chart-gaps', {
+    grid: { left: 62, right: 26, top: 8, bottom: 22, containLabel: false },
+    tooltip: { trigger: 'item', formatter: (point) => `${point.name}：${fmt(point.value)} 个间隔（${rows[point.dataIndex].share}%）` },
+    xAxis: { type: 'value', splitLine: { lineStyle: { color: COLORS.line } }, axisLabel: { color: COLORS.muted } },
+    yAxis: { type: 'category', inverse: true, data: rows.map((row) => row.label),
+      axisTick: { show: false }, axisLine: { show: false },
+      axisLabel: { color: COLORS.muted, fontSize: 10 } },
+    series: [{
+      type: 'bar', barMaxWidth: 13,
+      data: rows.map((row, index) => ({
+        value: row.n,
+        itemStyle: { color: index === medianIndex ? COLORS.peer : '#b7cbc2', borderRadius: [0, 4, 4, 0] },
+      })),
+    }],
+  });
+  $('gap-caption').textContent = `中位间隔 ${duration(rhythm.median_sec)}；深色柱是它所在的区间。${rhythm.within_30}% 的间隔在 30 分钟内结束。`;
+}
+
+function renderReplyBars(data) {
+  const people = data.response?.by_person || [];
+  if (!people.length) {
+    placeholder('chart-reply-bars', '暂无接话记录。');
+    $('reply-caption').textContent = '';
+    return;
+  }
+  mount('chart-reply-bars', {
+    legend: { top: 0, data: people.map((person) => person.name) },
+    grid: { left: 12, right: 48, top: 36, bottom: 22, containLabel: true },
+    tooltip: { trigger: 'axis', valueFormatter: (value) => `${value}%` },
+    xAxis: { type: 'value', min: 0, max: 100,
+      axisLabel: { color: COLORS.muted, formatter: '{value}%' },
+      splitLine: { lineStyle: { color: COLORS.line } } },
+    yAxis: { type: 'category', inverse: true, data: ['5 分钟内', '30 分钟内'],
+      axisTick: { show: false }, axisLine: { show: false },
+      axisLabel: { color: COLORS.muted } },
+    series: people.map((person) => ({
+      name: person.name, type: 'bar', barMaxWidth: 24,
+      data: [num(person.within_5), num(person.within_30)],
+      itemStyle: { color: person.name === '对方' ? COLORS.peer : COLORS.me, borderRadius: [0, 4, 4, 0] },
+      label: { show: true, position: 'right', color: COLORS.muted, fontSize: 11, formatter: '{c}%' },
+    })),
+  });
+  $('reply-caption').textContent = people.map((person) => person.median_min == null
+    ? `${person.name}：观察期内没有降到一半`
+    : `${person.name}中位等待 ${person.median_min} 分钟`).join(' · ');
+}
+
+function renderStory(data) {
+  const meta = data.meta;
+  const story = Array.isArray(data.story) ? data.story : [];
+  const firstDay = meta.first.slice(0, 10);
+  const lastDay = meta.last.slice(0, 10);
+  const span = firstDay === lastDay ? `${firstDay}（单日）` : `${firstDay} 至 ${lastDay}`;
+  $('story-scope').textContent = `${meta.contact} · ${span} · 共 ${fmt(meta.messages)} 条消息`;
+  $('story-findings').innerHTML = story.length
+    ? story.map((item) => `<article class="takeaway"><p class="caption">${escapeHTML(item.kicker)}</p>` +
+        `<div class="story-value">${escapeHTML(item.value)}</div>` +
+        `<h3>${escapeHTML(item.title)}</h3>` +
+        `<p class="story-hint">${escapeHTML(item.hint)}</p>` +
+        `<details><summary>查看依据</summary><p>${escapeHTML(item.basis)}</p></details></article>`).join('')
+    : '<p class="caption">这段记录还不足以形成稳定的数字结论。</p>';
+  bullets('story-conclusions', data.conclusions.story);
+  renderGaps(data);
+  renderReplyBars(data);
 }
 
 function renderNotation(data) {
@@ -479,11 +544,11 @@ function renderAll(data, clouds) {
   $('result').hidden = false;
   $('chapter-nav').hidden = false;
   $('report-details').open = false;
-  renderTakeaways(data);
   charts.splice(0).forEach((chart) => chart.dispose());
   const failures=[];const safe = (label, fn) => {
     try { fn(); } catch (error) { console.error(label, error);failures.push(label); }
   };
+  safe('story', () => renderStory(data));
   safe('overview', () => renderOverview(data));
   safe('hypotheses', () => renderHypotheses(data));
   safe('notation', () => renderNotation(data));
@@ -523,8 +588,7 @@ function bootOffline({ data, clouds }) {
 
   const keys = window.__REPORT_SECTIONS__;
   if (!Array.isArray(keys) || !keys.length) return;
-  $('reader-overview').hidden = !keys.includes('summary');
-  document.querySelectorAll('#detail-sections > [data-report-key]').forEach((section) => {
+  document.querySelectorAll('[data-report-key]').forEach((section) => {
     if (!keys.includes(section.dataset.reportKey)) section.remove();
   });
   document.querySelectorAll('#chapter-nav a').forEach((link) => {

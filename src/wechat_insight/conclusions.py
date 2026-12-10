@@ -184,3 +184,114 @@ def words_section(words: dict) -> list[str]:
             )
     lines.append('词频只说明说了些什么，不代表心情好坏；分词也会漏掉谐音、缩写和单字。')
     return lines
+
+
+def _duration(seconds) -> str:
+    value = float(seconds)
+    if value < 90:
+        return f'{value:.0f} 秒'
+    if value < 3600:
+        return f'{value / 60:.1f} 分钟'
+    if value < 86400:
+        return f'{value / 3600:.1f} 小时'
+    return f'{value / 86400:.1f} 天'
+
+
+def _minute(value) -> str:
+    return f'{value:g} 分钟'
+
+
+def story(payload: dict, keyword: dict) -> dict:
+    """Headline numbers and a short narrative, computed before any hypothesis test.
+
+    These are descriptive data-mining findings, not accept/reject verdicts: a
+    median interval, a reply probability, the peak hour, the most common word.
+    """
+    meta = payload['meta']
+    rhythm = payload.get('rhythm') or {}
+    response = {row['name']: row for row in payload.get('response', {}).get('by_person', [])}
+    hourly = payload.get('circadian', {}).get('hourly') or []
+    sessions = {row['minutes']: row for row in payload.get('sessions', {}).get('thresholds', [])}
+    items: list[dict] = []
+    lines: list[str] = []
+
+    if rhythm.get('gaps'):
+        median = _duration(rhythm['median_sec'])
+        items.append({
+            'key': 'rhythm', 'kicker': 'MESSAGE RHYTHM',
+            'title': '两条消息之间的间隔中位数',
+            'value': median,
+            'hint': (f'10% 的间隔短于 {_duration(rhythm["p10"])}，90% 短于 {_duration(rhythm["p90"])}；'
+                     f'{rhythm["within_1"]}% 的间隔在 1 分钟内。'),
+            'basis': (f'{rhythm["gaps"]:,} 个相邻消息间隔：10/50/90 分位为 '
+                      f'{_duration(rhythm["p10"])} / {median} / {_duration(rhythm["p90"])}；'
+                      f'1 分钟、5 分钟、30 分钟内分别占 {rhythm["within_1"]}%、'
+                      f'{rhythm["within_5"]}%、{rhythm["within_30"]}%。'),
+        })
+        lines.append(
+            f'两条消息之间，中位数是 {median}；{rhythm["within_30"]}% 的间隔在半小时内结束，'
+            f'最长的 1% 超过 {_duration(rhythm["p99"])}。'
+        )
+
+    peer, mine = response.get('对方'), response.get('我')
+    if peer and peer.get('opportunities'):
+        if peer.get('median_min') is not None:
+            wait = _minute(peer['median_min'])
+            items.append({
+                'key': 'reply', 'kicker': 'REPLY LATENCY',
+                'title': '对方回复的中位等待',
+                'value': wait,
+                'hint': (f'5 分钟内接上的概率是 {peer["within_5"]}%；'
+                         f'我这边是 {mine["within_5"] if mine else "—"}%。'),
+                'basis': (f'对方有 {peer["opportunities"]:,} 次接话机会，其中 {peer["censored"]:,} 次'
+                          f'在 12 小时内没有下文；中位等待 {wait}，'
+                          f'5 / 30 分钟内接上的比例为 {peer["within_5"]}% / {peer["within_30"]}%。'),
+            })
+            lines.append(
+                f'换人接话时，对方的中位等待是 {wait}，5 分钟内接上的概率是 {peer["within_5"]}%；'
+                + (f'我这边中位等待 {_minute(mine["median_min"])}，' if mine and mine.get('median_min') is not None else '')
+                + f'5 分钟内接上的概率是 {mine["within_5"] if mine else "—"}%。'
+            )
+        else:
+            items.append({
+                'key': 'reply', 'kicker': 'REPLY LATENCY',
+                'title': '对方的回复等待',
+                'value': '> 观测窗口',
+                'hint': f'观察期内没有降到一半；5 分钟内接上的概率是 {peer["within_5"]}%。',
+                'basis': f'对方有 {peer["opportunities"]:,} 次接话机会，等待分布没有跨过 50%。',
+            })
+            lines.append(f'对方的回复等待在观察期内没有降到一半；5 分钟内接上的概率是 {peer["within_5"]}%。')
+
+    if hourly:
+        peak = max(hourly, key=lambda row: row['me'] + row['peer'])
+        total = max(1, peak['me'] + peak['peer'])
+        share = 100 * total / max(1, meta['messages'])
+        items.append({
+            'key': 'peak', 'kicker': 'PEAK HOUR',
+            'title': '你们最常出现的时间',
+            'value': f'{peak["hour"]:02d}:00',
+            'hint': f'这个小时占全部消息的 {share:.1f}%；我 {peak["me"]} 条，对方 {peak["peer"]} 条。',
+            'basis': (f'把全部消息按发送小时的北京时间汇总，{peak["hour"]} 点合计 {total} 条，'
+                      f'是 24 个小时里最多的一个；双方各自的峰值时段见 H5。'),
+        })
+        lines.append(f'你们最常在 {peak["hour"]} 点出现，这一个小时占全部消息的 {share:.1f}%。')
+
+    top = (keyword.get('top') or [None])[0]
+    if top:
+        items.append({
+            'key': 'words', 'kicker': 'MOST SAID',
+            'title': f'出现最多的词：“{top["word"]}”',
+            'value': f'{top["count"]:,} 次',
+            'hint': f'出现在 {top.get("messages", 0):,} 条消息里；我 {top.get("me", 0):,} 次，对方 {top.get("peer", 0):,} 次。',
+            'basis': ('去掉停用词后的词频统计；分词会漏掉谐音、缩写和单字，'
+                      '词频只说明说了什么，不代表情绪。'),
+        })
+        lines.append(f'去掉常用虚词后，出现最多的是“{top["word"]}”，共 {top["count"]:,} 次。')
+
+    session = sessions.get(30)
+    if session:
+        lines.append(
+            f'把“超过 30 分钟没说话”当作一段对话结束，一段对话通常持续 {session["median_minutes"]} 分钟，'
+            f'中间有 {session["median_messages"]} 条消息、{session["median_turns"]} 个来回。'
+        )
+    return {'items': items, 'lines': lines}

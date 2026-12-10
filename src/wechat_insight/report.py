@@ -15,6 +15,7 @@ KATEX = STATIC / 'katex'
 
 # 报告里可勾选的章节，键名同时用作 data-report-key
 SECTIONS = [
+    ('story', '数据故事与图表'),
     ('summary', '结论摘要'),
     ('overview', '总览：这段时间聊了多少'),
     ('symmetry', 'H1 · 发言量是否对等'),
@@ -30,7 +31,7 @@ SECTIONS = [
 ]
 VALID = {key for key, _ in SECTIONS}
 DEFAULT_SECTIONS = [key for key, _ in SECTIONS]
-WEB_DEFAULT_SECTIONS = ['summary']
+WEB_DEFAULT_SECTIONS = ['story']
 
 
 def normalise(keys: list[str] | str | None) -> list[str]:
@@ -81,12 +82,27 @@ def _hypothesis_cards(bundle: dict) -> str:
 
 def summary_html(bundle: dict) -> str:
     meta = bundle['meta']
-    cards = ''.join(
-        f'<article class="finding"><p>{escape(item["label"])}</p><h2>{escape(item["title"])}</h2>'
-        f'<details><summary>查看依据</summary><p>{escape(item["basis"])}</p></details></article>'
-        for item in bundle['takeaways']
-    )
+    story = bundle.get('story') or []
+    if story:
+        cards = ''.join(
+            f'<article class="finding"><p class="kicker">{escape(item["kicker"])}</p>'
+            f'<div class="value">{escape(item["value"])}</div>'
+            f'<h2>{escape(item["title"])}</h2>'
+            f'<p class="hint">{escape(item["hint"])}</p>'
+            f'<details><summary>查看依据</summary><p>{escape(item["basis"])}</p></details></article>'
+            for item in story
+        )
+    else:
+        cards = ''.join(
+            f'<article class="finding"><p class="kicker">{escape(item["label"])}</p>'
+            f'<h2>{escape(item["title"])}</h2>'
+            f'<details><summary>查看依据</summary><p>{escape(item["basis"])}</p></details></article>'
+            for item in bundle['takeaways']
+        )
+    lines = ''.join(f'<p>{escape(line)}</p>' for line in bundle['conclusions'].get('story', []))
     scope = escape(f'{meta["contact"]} · {meta["first"][:10]} 至 {meta["last"][:10]}')
+    if meta['first'][:10] == meta['last'][:10]:
+        scope = escape(f'{meta["contact"]} · {meta["first"][:10]}')
     return f'''<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -99,8 +115,13 @@ p,h1,h2,h3 {{ margin:0 0 10px; }}
 h1 {{ font:500 34px/1.4 Georgia,"Songti SC",serif; }}
 h2 {{ font:500 24px/1.5 Georgia,"Songti SC",serif; }}
 h3 {{ font:500 21px/1.5 Georgia,"Songti SC",serif; margin-bottom:6px; }}
-.finding p:first-child, .test .code {{ font-size:12.5px; letter-spacing:.14em; color:#6c7a71; margin-bottom:4px; }}
+.finding .kicker, .test .code {{ font-size:12.5px; letter-spacing:.14em; color:#6c7a71; margin-bottom:4px; }}
+.finding .value {{ font:600 32px/1.2 Georgia,"Songti SC",serif; color:#2f6154; margin:2px 0 6px; }}
+.finding h2 {{ font-size:20px; }}
+.finding .hint {{ font-size:15px; color:#5f6b64; }}
 .finding p {{ font-size:16px; }}
+.narrative {{ margin:24px 0 30px; }}
+.narrative p {{ font-size:16.5px; }}
 section {{ margin:26px 0; }}
 .null {{ display:flex; gap:14px; align-items:baseline; margin:4px 0; }}
 .tag {{ min-width:28px; font-size:13px; color:#6c7a71; }}
@@ -116,9 +137,10 @@ button {{ font:inherit; padding:7px 14px; margin-top:14px; }}
 @media print {{ body {{ background:white; }} button {{ display:none; }} }}
 </style>
 <main><h1>聊天记录报告</h1><p>{scope}</p>
+<section class="narrative">{lines}</section>
 <section class="findings">{cards}</section>
-<section><h2>统计假设检验</h2>{_hypothesis_cards(bundle)}</section>
-<p style="font-size:14px;color:#6c7a71">每一条结论都对应一个双侧检验，α = 0.05；随机化与置换检验使用固定种子，可复算。行为指标不代表主观亲密度或关系质量。</p>
+<section><h2>统计假设检验（作为佐证）</h2>{_hypothesis_cards(bundle)}</section>
+<p style="font-size:14px;color:#6c7a71">上面的数字是描述性读数：它们说明这段记录“是什么样”，不判定“是不是”。下面的检验才对随机预期给出结论，α = 0.05；随机化与置换检验使用固定种子，可复算。行为指标不代表主观亲密度或关系质量。</p>
 <button type="button" onclick="window.print()">打印 / 保存为 PDF</button></main>
 <script>{katex_js()}</script>{MATH_SCRIPT}
 </html>'''

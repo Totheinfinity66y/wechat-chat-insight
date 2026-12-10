@@ -100,6 +100,43 @@ def streaks(daily: list[dict]) -> dict:
             'gap_start': gap_start, 'gap_end': gap_end}
 
 
+GAP_BUCKETS = [
+    (0, 10, '<10 秒'), (10, 30, '10–30 秒'), (30, 60, '30–60 秒'),
+    (60, 120, '1–2 分'), (120, 300, '2–5 分'), (300, 600, '5–10 分'),
+    (600, 1800, '10–30 分'), (1800, 3600, '30–60 分'), (3600, 7200, '1–2 时'),
+    (7200, 14400, '2–4 时'), (14400, 43200, '4–12 时'), (43200, 86400, '12–24 时'),
+    (86400, 259200, '1–3 天'), (259200, 604800, '3–7 天'),
+    (604800, 2592000, '7–30 天'), (2592000, float('inf'), '>30 天'),
+]
+
+
+def rhythm(frame: pd.DataFrame) -> dict:
+    """How long people wait between consecutive messages, as a distribution."""
+    seconds = frame.ts.to_numpy(dtype=np.int64)
+    gaps = np.diff(seconds)
+    gaps = gaps[gaps >= 0]
+    if not len(gaps):
+        return {'gaps': 0, 'hist': [], 'median_bucket': 0}
+    q = np.percentile(gaps, [10, 25, 50, 75, 90, 99])
+    hist = []
+    for low, high, label in GAP_BUCKETS:
+        count = int(((gaps >= low) & (gaps < high)).sum())
+        hist.append({'label': label, 'n': count, 'share': round(100 * count / len(gaps), 1)})
+    median = float(q[2])
+    within = lambda limit: round(float(100 * np.mean(gaps <= limit)), 1)
+    return {
+        'gaps': int(len(gaps)),
+        'p10': int(q[0]), 'p25': int(q[1]), 'median_sec': int(q[2]), 'median_min': round(median / 60, 1),
+        'p75': int(q[3]), 'p90': int(q[4]), 'p99': int(q[5]),
+        'within_1': within(60), 'within_5': within(300),
+        'within_30': within(1800), 'within_60': within(3600),
+        'longest_min': round(float(gaps.max()) / 60, 1),
+        'median_bucket': next((index for index, (low, high, _) in enumerate(GAP_BUCKETS)
+                               if low <= median < high), 0),
+        'hist': hist,
+    }
+
+
 def km_curve(times: np.ndarray, events: np.ndarray, limit: int = 260) -> list[list[float]]:
     order = np.argsort(times)
     times, events = times[order], events[order]
@@ -383,6 +420,6 @@ def build(frame: pd.DataFrame, meta: dict) -> dict:
                      'active_days': int(sum(1 for row in daily if row['total'] > 0)),
                      'busiest_month': max(monthly, key=lambda row: row['total']) if monthly else None},
         'response': response(frame), 'sessions': sessions(frame), 'burstiness': burstiness(frame),
-        'circadian': circadian(frame), 'language': language(frame),
+        'circadian': circadian(frame), 'language': language(frame), 'rhythm': rhythm(frame),
     }
     return payload

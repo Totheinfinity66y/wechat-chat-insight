@@ -7,8 +7,8 @@
 </head>
 <body>
 <header class="hero" id="top"><div class="wrap">
-  <div class="masthead"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 24V15M13 24V8M20 24V12M27 24V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 28H28" stroke="currentColor" stroke-width="1"/></svg></span><span>Chat Journal<small>统计报告 / HYPOTHESIS EDITION</small></span></a><span class="privacy"><span></span> 本地运行</span></div>
-  <div class="hero-intro"><div class="hero-copy"><h1>聊天记录小站</h1><p class="lede">选择一段对话，逐条检验关于互动的统计假设，并下载可离线阅读的报告。</p><p class="hero-range" id="hero-range"></p></div></div>
+  <div class="masthead"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M6 24V15M13 24V8M20 24V12M27 24V5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M5 28H28" stroke="currentColor" stroke-width="1"/></svg></span><span>Chat Journal<small>统计报告 / DATA STORY EDITION</small></span></a><span class="privacy"><span></span> 本地运行</span></div>
+  <div class="hero-intro"><div class="hero-copy"><h1>聊天记录小站</h1><p class="lede">选一段对话，先看数据自己讲出的几个具体数字，再逐条核对背后的统计检验。图表放在前面，结论不再只有“是”或“否”。</p><p class="hero-range" id="hero-range"></p></div></div>
   <div class="setup-bar" id="setup-bar">
     <div class="setup-info" role="status"><span class="setup-dot" aria-hidden="true"></span><div><strong id="setup-title">正在查找本机数据…</strong><small id="setup-detail"></small></div></div>
     <div class="setup-actions"><button type="button" class="plain" id="setup-rescan" disabled>重新查找</button><button type="button" class="plain" id="setup-manual" disabled>手动指定</button><a class="plain" id="setup-demo" href="/?demo=1">查看演示</a></div>
@@ -25,11 +25,27 @@
 </div></header>
 <main class="wrap"><div class="card empty welcome" id="empty"><h2>还没有分析结果</h2><p>选择联系人后，点击「查看记录」。日期留空时使用本机现有记录。</p></div>
 <div id="result" hidden>
-<section class="reader-overview" id="reader-overview" aria-labelledby="reader-heading">
-  <h2 id="reader-heading">这段聊天的两个发现</h2>
-  <p id="reader-scope" class="caption"></p>
-  <div id="takeaways" class="takeaways"></div>
-  <p class="caption">两条结论各自对应下面的一条统计假设；判定、p 值与效应量写在每一项的开头。</p>
+<section class="story" id="sec-story" data-report-key="story" aria-labelledby="story-heading">
+  <div class="section-head chapter"><div><p class="eyebrow">DATA STORY</p><h2 id="story-heading">这段聊天，数据在讲什么</h2></div><span id="story-scope"></span></div>
+  <div class="takeaways story-findings" id="story-findings"></div>
+  <div class="story-charts">
+    <figure class="card span-two">
+      <figcaption class="figure-head"><div><h3>每天谁说了多少</h3><p class="caption">上面是我，下面是对方；没聊天的日子也保留，方便看出空档</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></figcaption>
+      <div class="chart river" id="chart-daily-line"></div>
+      <p class="caption">纵轴按对数宽度取整。</p>
+    </figure>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>消息间隔的分布</h3><p class="caption">相邻两条消息之间等了多久</p></div></figcaption>
+      <div class="chart tall" id="chart-gaps"></div>
+      <p class="caption" id="gap-caption"></p>
+    </figure>
+    <figure class="card">
+      <figcaption class="figure-head"><div><h3>回复速度：概率视角</h3><p class="caption">收到消息后，在 5 / 30 分钟内接上的比例</p></div></figcaption>
+      <div class="chart" id="chart-reply-bars"></div>
+      <p class="caption" id="reply-caption"></p>
+    </figure>
+  </div>
+  <div class="conclusions" id="story-conclusions"></div>
 </section>
 <section class="report-panel" id="report-panel" aria-labelledby="report-heading" hidden>
   <h2 id="report-heading">保存报告</h2>
@@ -48,8 +64,8 @@
   <p class="caption" id="report-status" role="status"></p>
 </section>
 <details class="report-details" id="report-details">
-<summary>打开分项统计检验与图表</summary>
-<nav class="chapter-nav" id="chapter-nav" aria-label="检验导航" hidden><div class="nav-inner"><a href="#sec-overview" class="nav-link">总览</a><a href="#hyp-symmetry" class="nav-link">H1 对等</a><a href="#hyp-initiation" class="nav-link">H2 发起</a><a href="#hyp-response" class="nav-link">H3 回应</a><a href="#hyp-burst" class="nav-link">H4 成串</a><a href="#hyp-sync" class="nav-link">H5 作息</a><a href="#hyp-trend" class="nav-link">H6 趋势</a><a href="#hyp-convergence" class="nav-link">H7 趋同</a><a href="#hyp-words" class="nav-link">H8 用词</a><a href="#sec-descriptive" class="nav-link">日历</a><a href="#appendix" class="nav-link">附录</a></div></nav>
+<summary>逐项统计检验与更多图表</summary>
+<nav class="chapter-nav" id="chapter-nav" aria-label="检验导航" hidden><div class="nav-inner"><a href="#sec-story" class="nav-link">故事</a><a href="#sec-overview" class="nav-link">总览</a><a href="#hyp-symmetry" class="nav-link">H1 对等</a><a href="#hyp-initiation" class="nav-link">H2 发起</a><a href="#hyp-response" class="nav-link">H3 回应</a><a href="#hyp-burst" class="nav-link">H4 成串</a><a href="#hyp-sync" class="nav-link">H5 作息</a><a href="#hyp-trend" class="nav-link">H6 趋势</a><a href="#hyp-convergence" class="nav-link">H7 趋同</a><a href="#hyp-words" class="nav-link">H8 用词</a><a href="#sec-descriptive" class="nav-link">日历</a><a href="#appendix" class="nav-link">附录</a></div></nav>
 <div id="detail-sections">
 
 <section id="sec-overview" data-report-key="overview"><div class="section-head chapter"><div><p class="eyebrow">00 / OVERVIEW</p><h2>这段时间，你们聊了多少</h2></div><span id="range-label"></span></div><div class="kpis" id="kpis"></div><div class="conclusions" id="overview-conclusions"></div><p class="caption" id="notes"></p></section>
@@ -70,7 +86,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -105,7 +121,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -137,7 +153,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -170,7 +186,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（单侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -209,7 +225,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（单侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -250,17 +266,12 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
   <div class="hyp-reading"><p data-field="plain"></p></div>
-  <div class="figure-group two">
-    <figure class="card">
-      <figcaption class="figure-head"><div><h3>每天谁说了多少</h3><p class="caption">没聊天的日子也保留，方便看出空档</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></figcaption>
-      <div class="chart river" id="chart-daily-line"></div>
-      <p class="caption">上面是我，下面是对方；纵轴按对数宽度取整。</p>
-    </figure>
+  <div class="figure-group">
     <figure class="card">
       <figcaption class="figure-head"><div><h3>每月聊天量</h3><p class="caption">不同月份的强度与活跃程度</p></div><div class="switch" role="group" aria-label="月度指标"><button data-month="avg" aria-pressed="true">日均</button><button data-month="total" aria-pressed="false">总量</button><button data-month="active" aria-pressed="false">活跃比例</button></div></figcaption>
       <div class="chart" id="chart-monthly-avg"></div>
@@ -286,7 +297,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（双侧）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -318,7 +329,7 @@
       <div><dt>统计量</dt><dd data-field="stat_text"></dd></div>
       <div><dt data-field="p_label">p 值（多重比较校正后）</dt><dd><strong data-field="p_text"></strong><small data-field="p_note"></small></dd></div>
       <div class="fact-effect"><dt>效应量 <span class="tex-inline" data-field="effect_tex"></span></dt><dd><strong data-field="effect_text"></strong><small data-field="effect_ci"></small></dd></div>
-      <div><dt>判定（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
+      <div><dt>读数（α = 0.05）</dt><dd><span class="verdict-pill" data-field="verdict"></span></dd></div>
     </dl>
     <p class="hyp-assumption" data-field="assumption"></p>
   </header>
@@ -345,4 +356,4 @@
 </section>
 
 <section id="appendix" data-report-key="appendix"><div class="section-head chapter"><div><p class="eyebrow">APPENDIX</p><h2>统计附录、符号表与参考文献</h2></div><span>完整口径与数据明细</span></div><details class="appendix-item" open><summary>符号表</summary><div class="appendix-body"><div class="card"><table id="notation-table"></table></div></div></details><details class="appendix-item"><summary>时间与月度明细</summary><div class="appendix-body"><div class="card"><h3>逐日总量与 7 日均线</h3><div class="chart" id="chart-daily-bar"></div></div><div class="card spaced"><table id="monthly-table"></table></div><div class="card spaced"><table id="peak-table"></table><div id="peak-notes"></div></div></div></details><details class="appendix-item"><summary>回复与会话明细</summary><div class="appendix-body"><div class="card"><table id="response-table"></table></div><div class="card spaced"><table id="session-table"></table></div></div></details><details class="appendix-item"><summary>语言相似度明细</summary><div class="appendix-body"><div class="card"><table id="language-table"></table></div></div></details><details class="appendix-item"><summary>词频与月份明细</summary><div class="appendix-body"><div class="card"><table id="word-table"></table></div><div class="card spaced"><table id="month-word-table"></table></div></div></details><details class="appendix-item"><summary>方法说明与参考文献</summary><div class="appendix-body method"><p><strong>族错误率：</strong>本页共报告 8 个检验。若要求整体错误率不超过 5%，每项应使用 Bonferroni 阈值 α′ = 0.05 / 8 = 0.00625；正文同时标注了是否越过该阈值。</p><p><strong>消息不平衡指数：</strong> |0.5 − 我方消息数 / 双方总数|；平衡指数 = 1 − 2 × 不平衡指数。</p><p><strong>接话等待：</strong>以一方发出一条消息为起点，到另一方发出下一条消息为止；超过 12 小时按删失处理。若把一句连发的最后一条当作起点，等待会变短。</p><p><strong>活跃日突发性：</strong> Bₙ = (√(n+1)r − √(n−1)) / ((√(n+1)−2)r + √(n−1))，r 为活跃日间隔的总体变异系数；n 为间隔数。少于 3 个间隔不估计。</p><p><strong>多重比较：</strong>用词差异先计算带信息先验的对数几率，再用 Benjamini–Hochberg 方法控制错误发现率；p 值取所有受检词中校正后最小者。</p><p>行为指标并不等同于主观亲密程度、关系质量或依恋类型。</p><p>Kohne &amp; Montag (2026), <a href="https://doi.org/10.1016/j.chbr.2026.100996" target="_blank" rel="noopener noreferrer">Messaging matters</a>；Patel et al. (2022), <a href="https://doi.org/10.1089/cyber.2021.0060" target="_blank" rel="noopener noreferrer">Adult Romantic Attachment, Electronic Messaging, and Relationship Quality</a>；Kim &amp; Jo (2016), <a href="https://doi.org/10.1103/PhysRevE.94.032311" target="_blank" rel="noopener noreferrer">Measuring burstiness for finite event sequences</a>；Mann (1945) 与 Kendall (1975)（趋势检验）；Sen (1968) 与 Theil (1950)（稳健斜率）；Mantel–Haenszel log-rank（Peto &amp; Peto, 1972）；Monroe, Colaresi &amp; Quinn (2008), <a href="https://doi.org/10.1093/pan/mpn018" target="_blank" rel="noopener noreferrer">Fightin' Words</a>。</p></div></details></section>
-</div></details></div></main><footer class="wrap"><div class="footer-brand">Chat Journal</div><p>本地统计报告 · 每个结论都对应一条可复算的假设检验。</p><a href="#top">回到顶部 ↑</a></footer><script src="/katex/katex.min.js"></script><script src="/echarts.min.js"></script><script src="/app.js"></script></body></html>
+</div></details></div></main><footer class="wrap"><div class="footer-brand">Chat Journal</div><p>本地统计报告 · 先看数据故事，再核对每一项检验。</p><a href="#top">回到顶部 ↑</a></footer><script src="/katex/katex.min.js"></script><script src="/echarts.min.js"></script><script src="/app.js"></script></body></html>

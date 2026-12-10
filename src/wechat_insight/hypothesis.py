@@ -204,10 +204,10 @@ def _missing(**fields) -> dict:
 
 def _verdict(decision: str, p: float | None) -> str:
     if decision == 'reject':
-        return '拒绝 H₀'
+        return '偏离随机预期的幅度较大'
     if decision == 'retain':
-        return '不能拒绝 H₀'
-    return '暂不检验'
+        return '未见明显偏离随机预期'
+    return '样本不足，暂不判断'
 
 
 # ------------------------------------------------------------------- H1..H8

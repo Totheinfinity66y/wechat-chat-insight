@@ -247,6 +247,29 @@ thead th { font-size: 12.5px; }
 .rhythm-grid .span-two .chart { height: 300px; }
 @media (max-width: 900px) { .rhythm-grid { grid-template-columns: minmax(0, 1fr); } .rhythm-grid .span-two { grid-column: auto; } }
 
+/* ================= 数据故事（DATA STORY） ================= */
+.story { margin: 6px 0 34px; }
+.story > .section-head { margin-bottom: 18px; }
+.story-findings { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
+.story-value { font: 600 34px/1.15 var(--serif); color: var(--ink); margin: 2px 0 5px; letter-spacing: -0.01em; }
+.story .takeaway h3 { margin: 0 0 6px; font-size: 17px; line-height: 1.45; }
+.story-hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.story .takeaway details summary { font-size: 13px; }
+.story-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin: 0 0 18px; align-items: start; }
+.story-charts figure { margin: 0; }
+.story-charts .span-two { grid-column: 1 / -1; }
+.story-charts .chart { height: 320px; }
+.story-charts .chart.tall { height: 360px; }
+.story-charts .chart.river { height: 340px; }
+.story > .conclusions { max-width: 78ch; }
+@media (max-width: 1100px) { .story-findings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 900px) { .story-charts { grid-template-columns: minmax(0, 1fr); } .story-charts .span-two { grid-column: auto; } }
+@media (max-width: 600px) {
+  .story-findings { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .story-value { font-size: 30px; }
+  .story-charts .chart, .story-charts .chart.tall, .story-charts .chart.river { height: 300px; }
+}
+
 #notation-table th, #notation-table td { text-align: left; }
 #notation-table th:last-child, #notation-table td:last-child { text-align: left; }
 
