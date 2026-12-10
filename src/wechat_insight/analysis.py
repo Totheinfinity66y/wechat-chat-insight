@@ -1,6 +1,7 @@
 """Statistical analysis of one conversation. Pure functions over a tidy DataFrame."""
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from collections import Counter
@@ -168,6 +169,17 @@ def response_times(frame: pd.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarra
             for person in PEOPLE}
 
 
+def wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> list[float] | None:
+    """Wilson score interval for k successes out of n, returned in percent."""
+    if n <= 0:
+        return None
+    p = k / n
+    denom = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return [round(100 * max(0.0, center - half), 2), round(100 * min(1.0, center + half), 2)]
+
+
 def response(frame: pd.DataFrame) -> dict:
     primary, alternative = _opportunities(frame, False), _opportunities(frame, True)
     result = []
@@ -180,7 +192,9 @@ def response(frame: pd.DataFrame) -> dict:
         if not len(times):
             result.append({'name': person, 'opportunities': 0, 'censored': 0,
                            'median_min': None, 'within_1': 0.0, 'within_5': 0.0,
-                           'within_30': 0.0, 'alt_within_5': 0.0, 'risk': [0, 0, 0], 'km': []})
+                           'within_30': 0.0, 'alt_within_5': 0.0, 'risk': [0, 0, 0], 'km': [],
+                           'within_1_n': 0, 'within_5_n': 0, 'within_30_n': 0,
+                           'within_1_ci': None, 'within_5_ci': None, 'within_30_ci': None})
             continue
         unique, first = np.unique(times, return_index=True)
         failures = np.add.reduceat(events.astype(int), first)
@@ -194,11 +208,16 @@ def response(frame: pd.DataFrame) -> dict:
                 if limit >= points[0] else 0.0
 
         alt_300 = alt.time.le(300).mean() * 100
+        counts = {limit: int(part.time.le(limit).sum()) for limit in (60, 300, 1800)}
         result.append({'name': person, 'opportunities': int(len(part)), 'censored': int((~part.event).sum()),
                        'median_min': round(float(points[half[0]]) / 60, 2) if len(half) else None,
                        'within_1': within(60), 'within_5': within(300), 'within_30': within(1800),
                        'alt_within_5': round(float(alt_300), 1),
                        'risk': [int(part.time.ge(t).sum()) for t in (60, 300, 1800)],
+                       'within_1_n': counts[60], 'within_5_n': counts[300], 'within_30_n': counts[1800],
+                       'within_1_ci': wilson_ci(counts[60], len(part)),
+                       'within_5_ci': wilson_ci(counts[300], len(part)),
+                       'within_30_ci': wilson_ci(counts[1800], len(part)),
                        'km': km_curve(part.time.to_numpy(), part.event.to_numpy())})
     return {'by_person': result}
 

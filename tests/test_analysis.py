@@ -57,6 +57,33 @@ def test_response_curve_shape(bundle):
         assert row['km'] and row['km'][0][1] == pytest.approx(1.0) or row['km'][0][1] > 0
 
 
+def test_wilson_ci_known_value():
+    assert analysis.wilson_ci(142, 570) == pytest.approx([21.54, 28.62], abs=0.01)
+    assert analysis.wilson_ci(0, 0) is None
+
+
+def test_within_counts_reproduce_percentages(bundle):
+    for row in bundle['response']['by_person']:
+        if not row['opportunities']:
+            continue
+        for key in ('within_1', 'within_5', 'within_30'):
+            share = 100 * row[f'{key}_n'] / row['opportunities']
+            assert share == pytest.approx(row[key], abs=0.06)
+            assert row[f'{key}_ci'] is not None
+
+
+def test_censoring_happens_only_at_horizon(demo_frame):
+    primary = analysis._opportunities(demo_frame, False)
+    censored = primary.loc[~primary.event, 'time']
+    assert len(censored) > 0
+    assert set(censored.unique()) == {12 * 3600}
+
+
+def test_gap_hist_covers_every_gap(bundle):
+    rhythm = bundle['rhythm']
+    assert sum(bucket['n'] for bucket in rhythm['hist']) == rhythm['gaps']
+
+
 def test_session_thresholds_are_ordered(bundle):
     counts = [row['count'] for row in bundle['sessions']['thresholds']]
     assert counts == sorted(counts, reverse=True)

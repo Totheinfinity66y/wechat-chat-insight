@@ -32,18 +32,22 @@
     <figure class="card span-two">
       <figcaption class="figure-head"><div><h3>每天谁说了多少</h3><p class="caption">上面是我，下面是对方；没聊天的日子也保留，方便看出空档</p></div><div class="switch" role="group" aria-label="时间图模式"><button data-river="raw" aria-pressed="true">每日</button><button data-river="mean" aria-pressed="false">7 日均值</button></div></figcaption>
       <div class="chart river" id="chart-daily-line"></div>
+      <div class="story-readout" id="river-readout"></div>
       <p class="caption" id="river-caption"></p>
-      <p class="caption">纵轴按对数宽度取整。</p>
+      <p class="caption">纵轴上下对称，刻度按最大单方条数向上取整。</p>
     </figure>
     <figure class="card">
       <figcaption class="figure-head"><div><h3>消息间隔的分布</h3><p class="caption">相邻两条消息之间等了多久</p></div></figcaption>
       <div class="chart tall" id="chart-gaps"></div>
+      <div class="story-readout" id="gap-readout"></div>
       <p class="caption" id="gap-caption"></p>
     </figure>
     <figure class="card">
-      <figcaption class="figure-head"><div><h3>回复速度：概率视角</h3><p class="caption">收到消息后，在 5 / 30 分钟内接上的比例</p></div></figcaption>
+      <figcaption class="figure-head"><div><h3>回复速度：概率视角</h3><p class="caption">收到消息后，在 1 / 5 / 30 分钟内接上的比例（Kaplan–Meier 估计，12 小时无下文算删失）</p></div></figcaption>
       <div class="chart" id="chart-reply-bars"></div>
+      <div class="story-readout" id="reply-readout"></div>
       <p class="caption" id="reply-caption"></p>
+      <p class="caption" id="reply-ci-note"></p>
     </figure>
   </div>
   <div class="conclusions" id="story-conclusions"></div>
