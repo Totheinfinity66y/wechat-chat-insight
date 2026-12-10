@@ -385,9 +385,9 @@ function renderKM(data){
      const value=kmValueAt(r.km,g.time);
      return value===null?null:{value:[g.time+1,survival?value:1-value],censorN:g.n,person:r.name};
    }).filter(Boolean);
-   return data.length?[{name:`${r.name}·删失`,type:'scatter',symbol:'rect',symbolSize:[4,14],silent:true,data,itemStyle:{color},label:{show:true,position:i===0?'left':'right',offset:[0,i===0?-8:8],color,fontSize:10,backgroundColor:'rgba(255,254,250,.85)',padding:[1,3],borderRadius:3,formatter:p=>`${r.name} 删失 ${p.data.censorN}`},labelLayout:{hideOverlap:true}}]:[];
+   return data.length?[{name:`${r.name}·删失`,type:'scatter',symbol:'rect',symbolSize:[4,14],silent:true,data,itemStyle:{color},label:{show:true,position:i===0?'left':'right',offset:[i===0?-6:6,i===0?-16:14],color,fontSize:10,backgroundColor:'rgba(255,254,250,.88)',padding:[1,3],borderRadius:3,formatter:p=>`${r.name} ${p.data.censorN}`},labelLayout:{hideOverlap:true}}]:[];
  });
- const refs={name:'参照',type:'line',data:[],silent:true,tooltip:{show:false},markLine:{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dotted',width:1},label:{color:COLORS.muted,fontSize:10},data:[{xAxis:6,label:{formatter:'5 分钟',position:'insideEndTop'}},{xAxis:721,label:{show:false}},{yAxis:0.5,label:{formatter:'50%',position:'insideStartTop'}}]}};
+ const refs={name:'参照',type:'line',data:[],silent:true,tooltip:{show:false},markLine:{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dotted',width:1},label:{color:COLORS.muted,fontSize:10},data:[{xAxis:6,label:{formatter:'5 分钟',position:'insideEndTop',rotate:0,align:'left'}},{xAxis:721,label:{show:false}},{yAxis:0.5,label:{formatter:'50%',position:'insideStartTop',rotate:0}}]}};
  const max=Math.max(10,...series.flatMap(r=>r.data.map(p=>p[0])));
  mount('chart-km',{legend:{top:0,data:people.map(r=>r.name)},grid:{left:12,right:22,top:38,bottom:36,containLabel:true},tooltip:{trigger:'axis',formatter:items=>{
    if(!items.length)return '';
@@ -402,7 +402,7 @@ function renderKM(data){
  }},xAxis:{type:'log',logBase:10,min:1,max:Math.pow(10,Math.ceil(Math.log10(max))),name:'分钟',nameLocation:'middle',nameGap:26,axisLabel:{color:COLORS.muted,hideOverlap:true,formatter:v=>{const t=v-1;return t>=1440?`${(t/1440).toFixed(1)}天`:t>=60?`${(t/60).toFixed(1)}h`:`${t}分`; }},splitLine:{show:false}},yAxis:{type:'value',min:0,max:1,name:survival?'未接话比例':'已接话比例',nameTextStyle:{color:COLORS.muted,fontSize:11},axisLabel:{color:COLORS.muted,formatter:v=>`${Math.round(100*v)}%`},splitLine:{lineStyle:{color:COLORS.line}}},series:[refs,...series,...censorSeries]});
  const censored=people.map(r=>`${r.name} ${fmt(r.censored)}/${fmt(r.opportunities)}`).join('、');
  const medians=people.map(r=>num(r.median_min)===null?`${r.name}未降到 50%`:`${r.name} ${r.median_min} 分`).join('、');
- caption('km-caption', `右删失 ${censored}（均在 12 小时观察终点）；中位等待 ${medians}。竖线为按时间聚合的删失标记，横线为 5 分钟 / 12 小时 / 50% 参照；逐点 Greenwood 区间未绘制（未实现项）。`);
+ caption('km-caption', `右删失 ${censored}（均在 12 小时观察终点）；中位等待 ${medians}。小方块为按时间聚合的删失标记；竖线为 5 分钟 / 12 小时参照，横线为 50% 参照；逐点 Greenwood 区间未绘制（未实现项）。`);
 }
 function renderResponse(data){
  const people=data.response.by_person;renderKM(data);renderKmRisk(people);
@@ -428,7 +428,7 @@ function renderSessionChart(data){
    if(mode==='reply')return `${r.minutes} 分钟<br>我发起 ${fmt(r.init_me)} 段，其中 ${fmt(r.me_both_n)} 段双方发言（${pctText(100*r.me_both_n/r.init_me)}，95% CI ${ci('me_both_ci')}）<br>对方发起 ${fmt(r.init_peer)} 段，其中 ${fmt(r.peer_both_n)} 段（${pctText(100*r.peer_both_n/r.init_peer)}，95% CI ${ci('peer_both_ci')}）`;
    return `${r.minutes} 分钟 · ${fmt(r.count)} 段<br>持续时间中位数 ${r.median_minutes} 分钟（未附区间）`;
  };
- const series=duration?[{name:'持续时间中位数',type:'bar',data:rows.map(r=>r.median_minutes),barMaxWidth:18,itemStyle:{color:COLORS.me,borderRadius:[0,4,4,0]},tooltip:{formatter:tip}}]:[{type:'custom',silent:true,renderItem:(p,api)=>{const a=api.coord([api.value(0),api.value(2)]),b=api.coord([api.value(1),api.value(2)]);return {type:'line',shape:{x1:a[0],y1:a[1],x2:b[0],y2:b[1]},style:{stroke:'#b6b5a9',lineWidth:2}};},data:values.map((r,i)=>[r[0],r[1],i]).filter(r=>r[0]!==null&&r[1]!==null),encode:{x:[0,1],y:2},tooltip:{show:false}},{name:'我',type:'scatter',data:points(0),symbolSize:11,itemStyle:{color:COLORS.me},tooltip:{formatter:tip},markLine:mode==='init'?{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dashed'},label:{formatter:'50%',color:COLORS.muted,fontSize:10,position:'insideEndTop'},data:[{xAxis:50}]}:undefined},{name:'对方',type:'scatter',data:points(1),symbolSize:10,symbol:'diamond',itemStyle:{color:COLORS.peer},tooltip:{formatter:tip}}];
+ const series=duration?[{name:'持续时间中位数',type:'bar',data:rows.map(r=>r.median_minutes),barMaxWidth:18,itemStyle:{color:COLORS.me,borderRadius:[0,4,4,0]},tooltip:{formatter:tip}}]:[{type:'custom',silent:true,renderItem:(p,api)=>{const a=api.coord([api.value(0),api.value(2)]),b=api.coord([api.value(1),api.value(2)]);return {type:'line',shape:{x1:a[0],y1:a[1],x2:b[0],y2:b[1]},style:{stroke:'#b6b5a9',lineWidth:2}};},data:values.map((r,i)=>[r[0],r[1],i]).filter(r=>r[0]!==null&&r[1]!==null),encode:{x:[0,1],y:2},tooltip:{show:false}},{name:'我',type:'scatter',data:points(0),symbolSize:11,itemStyle:{color:COLORS.me},tooltip:{formatter:tip},markLine:mode==='init'?{silent:true,symbol:'none',lineStyle:{color:'#a29d91',type:'dashed'},label:{formatter:'50%',color:COLORS.muted,fontSize:10,position:'insideEndTop',rotate:0},data:[{xAxis:50}]}:undefined},{name:'对方',type:'scatter',data:points(1),symbolSize:10,symbol:'diamond',itemStyle:{color:COLORS.peer},tooltip:{formatter:tip}}];
  const ciSeries=ciKeys?[0,1].flatMap((i)=>{
    const data=rows.map((r,j)=>{const ci=r[ciKeys[i]];return Array.isArray(ci)&&ci.length===2?[ci[0],ci[1],j]:null;}).filter(Boolean);
    if(!data.length)return [];
@@ -451,8 +451,7 @@ function renderSessionChart(data){
    return `${r.minutes} 分钟：${fmt(r.count)} 段，中位 ${r.median_minutes} 分钟`;
  }).join('；');
  const base=mode==='init'?'发起比例 = 发起次数 / 会话总数。':mode==='reply'?'有回应比例 = 该方发起的会话中双方都发言的比例；分母是该方发起的会话数，不是会话总数。':'全部内部会话的持续时间中位数。';
- const close=mode==='duration'?'未按发起方拆分，避免新增统计口径；持续时间中位数未附区间（未实现项）。':`误差线为 Wilson 95%，由精确 k/n 计算，点估计与区间使用同一 k/n。`;
- caption('session-caption',`${base}${detail}。${missingText}${close}`);
+ caption('session-caption',`${base}${detail}。${missingText}`);
  caption('session-ci-note',mode==='duration'?'持续时间中位数未附区间（未实现项）；未按发起方拆分。':'误差线为 Wilson 95%（精确 k/n）；百分比点与区间使用同一分母。');
 }
 function renderSessions(data){
@@ -485,9 +484,9 @@ function renderBurst(data) {
         symbol: 'none', lineStyle: { width: 2 },
         data: [
           { xAxis: row.observed, lineStyle: { color: COLORS.peer, width: 2 },
-            label: { formatter: `观测 ${row.observed}`, color: COLORS.peer, fontSize: 11, position: 'insideEndTop' } },
+            label: { formatter: `观测 ${row.observed}`, color: COLORS.peer, fontSize: 11, position: 'insideEndTop', rotate: 0, align: 'left' } },
           { xAxis: row.null_mean, lineStyle: { color: '#8b8f85', type: 'dashed', width: 1 },
-            label: { formatter: `零分布均值 ${row.null_mean}`, color: COLORS.muted, fontSize: 10, position: 'insideEndBottom' } },
+            label: { formatter: `零分布均值 ${row.null_mean}`, color: COLORS.muted, fontSize: 10, position: 'insideStartBottom', rotate: 0, align: 'right' } },
         ],
       },
       markArea: {
@@ -559,7 +558,7 @@ function renderSyncNull(data) {
           data: [[{ xAxis: sync.lo }, { xAxis: sync.hi }]] },
         markLine: { silent: true, symbol: 'none',
           data: [{ xAxis: observed, lineStyle: { color: COLORS.peer, width: 2 },
-            label: { formatter: `观测 ${observed === null ? '—' : observed.toFixed(3)}`, color: COLORS.peer, fontSize: 10, position: 'insideEndTop' } }] } },
+            label: { formatter: `观测 ${observed === null ? '—' : observed.toFixed(3)}`, color: COLORS.peer, fontSize: 10, position: 'insideEndTop', rotate: 0, align: 'right', distance: 6 } }] } },
     ],
   });
   const p = num(sync.p), lo = num(sync.lo), hi = num(sync.hi);
@@ -717,8 +716,8 @@ function renderWordOdds(data) {
   const tested = num(data.words?.log_odds_tested) ?? rows.length;
   const significant = rows.filter((row) => num(row.q) !== null && Number(row.q) < 0.05).length;
   caption('word-odds-note', `BH-FDR 受检 ${fmt(tested)} 个词；返回的 ${fmt(rows.length)} 个受检词中 q<0.05 的 ${fmt(significant)} 个；表内按 abs(z) 列前 ${Math.min(8, rows.length)} 个。z 为正表示我方更常用；δ 为点估计，未提供区间。`);
-  table('word-odds-table', ['词', '我', '对方', 'z', 'q（校正）'],
-    rows.slice(0, 8).map((row) => [row.word, fmt(row.me), fmt(row.peer), Number(row.z).toFixed(2), Number(row.q).toFixed(4)]));
+  table('word-odds-table', ['词', '我', '对方', 'δ', 'z', 'q（校正）'],
+    rows.slice(0, 8).map((row) => [row.word, fmt(row.me), fmt(row.peer), Number(row.delta).toFixed(2), Number(row.z).toFixed(2), Number(row.q).toFixed(4)]));
 }
 
 function renderWords(data,clouds){
