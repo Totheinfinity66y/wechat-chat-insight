@@ -41,6 +41,7 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 - **分组导出**：展开「分组导出（课程数据收集）」，填写 A / B 组名称并从两列里勾选联系人，点「生成分组 ZIP」。ZIP 里 `cases.csv` 是每个个例一行（伪名 A-01 / B-01），`groups.csv` 是组 × 指标汇总（比例类附合并 k/n 与 Wilson 95% 区间），`summary.json` 记录参数、组名、列定义与公式，`README.txt` 说明口径与隐私边界。默认不含姓名；勾选「导出联系人姓名」才会额外生成 `names.csv`。
 - 分组导出只做描述统计，**应用内不做显著性检验**；建议把 `cases.csv` 带到 SPSS / R 里做 Welch t 或 Mann–Whitney，小样本时优先看区间。`groups.csv` 的 `pooled_pct` 是合并 k/n 的粗比例，逐案的 `reply_*_pct` 是 Kaplan–Meier 估计，两者可能略有差异。
 - 脱敏不等于匿名化：行为组合仍可能被熟悉的人推断；`names.csv` 请与统计文件分开保管。
+- 给统计课同学的完整操作步骤、字段字典与 R / Python 起步代码见 [docs/course-guide.md](docs/course-guide.md)。
 
 ## 命令行
 
