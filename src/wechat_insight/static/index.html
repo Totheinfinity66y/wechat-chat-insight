@@ -74,6 +74,33 @@
   </div>
   <p class="caption" id="report-status" role="status"></p>
 </section>
+<details class="report-panel group-panel" id="group-panel">
+  <summary><h2>分组导出（课程数据收集）</h2></summary>
+  <p class="caption" id="group-scope">选择两组联系人，导出逐个个例统计与组汇总；默认只写伪名。</p>
+  <div class="group-names">
+    <label>A 组名称 <input type="text" id="group-a-name" value="A 组" maxlength="40"></label>
+    <label>B 组名称 <input type="text" id="group-b-name" value="B 组" maxlength="40"></label>
+  </div>
+  <div class="group-search">
+    <input type="search" id="group-search" placeholder="搜索联系人（备注 / 昵称 / ID）" autocomplete="off">
+    <button type="button" class="plain" id="group-clear">清空选择</button>
+  </div>
+  <div class="group-columns">
+    <fieldset>
+      <legend>A 组 <button type="button" class="plain" id="group-select-a">全选</button><button type="button" class="plain" id="group-clear-a">清空</button></legend>
+      <div class="group-list" id="group-a-list"><p class="caption">展开后加载联系人…</p></div>
+    </fieldset>
+    <fieldset>
+      <legend>B 组 <button type="button" class="plain" id="group-select-b">全选</button><button type="button" class="plain" id="group-clear-b">清空</button></legend>
+      <div class="group-list" id="group-b-list"><p class="caption">展开后加载联系人…</p></div>
+    </fieldset>
+  </div>
+  <label class="report-toggle"><input type="checkbox" id="group-names"> 导出联系人姓名（额外生成 names.csv，请自行保管）</label>
+  <div class="report-actions">
+    <button type="button" class="primary" id="group-export">生成分组 ZIP</button>
+  </div>
+  <p class="caption" id="group-status" role="status"></p>
+</details>
 <details class="report-details" id="report-details">
 <summary>逐项统计检验与更多图表</summary>
 <nav class="chapter-nav" id="chapter-nav" aria-label="检验导航" hidden><div class="nav-inner"><a href="#sec-story" class="nav-link">故事</a><a href="#sec-overview" class="nav-link">总览</a><a href="#hyp-symmetry" class="nav-link">H1 对等</a><a href="#hyp-initiation" class="nav-link">H2 发起</a><a href="#hyp-response" class="nav-link">H3 回应</a><a href="#hyp-burst" class="nav-link">H4 成串</a><a href="#hyp-sync" class="nav-link">H5 作息</a><a href="#hyp-trend" class="nav-link">H6 趋势</a><a href="#hyp-convergence" class="nav-link">H7 趋同</a><a href="#hyp-words" class="nav-link">H8 用词</a><a href="#sec-descriptive" class="nav-link">日历</a><a href="#appendix" class="nav-link">附录</a></div></nav>

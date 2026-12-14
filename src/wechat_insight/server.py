@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
-from . import analysis, conclusions, hypothesis, privacy, qq_source, reader, report, sample, words
+from . import analysis, conclusions, group, hypothesis, privacy, qq_source, reader, report, sample, words
 from .config import Profile, discover, load_profile
 from .source import Conversation, Source, SourceError
 
@@ -352,6 +352,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(data)
                 return
+            if path == '/api/group/export':
+                state = self.registry.state(source, profile, demo)
+                repeated = parse_qs(parsed.query)
+                body, filename = group.build_zip(
+                    state,
+                    a=repeated.get('a', []), b=repeated.get('b', []),
+                    a_name=query.get('a_name') or 'A 组', b_name=query.get('b_name') or 'B 组',
+                    start=query.get('start'), end=query.get('end'),
+                    include_names=query.get('names') == '1', redact=query.get('redact', ''))
+                return self._file(body, filename, 'application/zip')
             if path.startswith('/api/reports/'):
                 asset = self.registry.get_report(path.removeprefix('/api/reports/'))
                 if asset is None:

@@ -40,6 +40,22 @@
 .report-toggle input{accent-color:#557c73;width:15px;height:15px}
 .report-redact{font-size:13px;color:#574d45}
 #report-redact{min-width:260px;padding:7px 10px;border:1px solid #d8d2c4;border-radius:8px;background:#fffefa;font:inherit;font-size:13px}
+.group-panel summary{cursor:pointer}
+.group-panel summary h2{display:inline;font-size:18px}
+.group-panel[open] summary{margin-bottom:8px}
+.group-names{display:flex;gap:16px;flex-wrap:wrap;margin:10px 0}
+.group-names label{display:flex;gap:8px;align-items:center;font-size:13px;color:#574d45}
+.group-names input{width:150px;padding:7px 10px;border:1px solid #d8d2c4;border-radius:8px;background:#fffefa;font:inherit;font-size:13px}
+.group-search{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.group-search input{flex:1;min-width:220px;padding:7px 10px;border:1px solid #d8d2c4;border-radius:8px;background:#fffefa;font:inherit;font-size:13px}
+.group-columns{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:8px 0}
+.group-columns fieldset{border:1px solid #e3dccd;border-radius:10px;padding:8px 12px;min-width:0}
+.group-columns legend{font-size:13px;color:#574d45;padding:0 6px;display:flex;gap:8px;align-items:center}
+.group-columns legend .plain{padding:2px 8px;font-size:12px}
+.group-list{max-height:230px;overflow:auto;display:grid;gap:4px}
+.group-item{display:flex;gap:8px;align-items:center;font-size:13px;color:#4a443d;cursor:pointer}
+.group-item input{accent-color:#557c73;width:15px;height:15px}
+@media(max-width:700px){.group-columns{grid-template-columns:1fr}}
 @media(max-width:600px){.setup-bar{padding:12px 14px}.report-options{grid-template-columns:1fr}}
 
 .hero-intro { display: block; padding: 24px 0 17px; }
@@ -76,7 +92,7 @@
 .report-actions .plain { display: inline-flex; align-items: center; min-height: 37px; }
 @media (max-width: 600px) { .takeaways { grid-template-columns: minmax(0, 1fr); gap: 9px; } }
 @media print {
-  .hero, footer, #report-panel, #chapter-nav, .report-details > summary { display: none !important; }
+  .hero, footer, #report-panel, #group-panel, #chapter-nav, .report-details > summary { display: none !important; }
   body { background: white; }
   main.wrap { width: 100%; padding: 0; }
   .takeaway { break-inside: avoid; }

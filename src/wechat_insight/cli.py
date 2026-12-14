@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import privacy, report, sample
+from . import group, privacy, report, sample
 from .config import load_profile
 from .server import State, serve
 from .source import SourceError
@@ -122,6 +122,22 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_export_group(args) -> int:
+    state = _state(args)
+    body, filename = group.build_zip(
+        state, a=args.a, b=args.b, a_name=args.a_name, b_name=args.b_name,
+        start=args.start, end=args.end, include_names=args.names,
+        redact=getattr(args, 'redact', ''))
+    out = Path(args.out).expanduser()
+    out.mkdir(parents=True, exist_ok=True)
+    target = out / filename
+    target.write_bytes(body)
+    print(f'已导出：{target}')
+    print(f'包含 cases.csv、groups.csv、summary.json、README.txt'
+          + ('、names.csv' if args.names else '（无姓名映射）'))
+    return 0
+
+
 def cmd_qq_key(args) -> int:
     from .qq_key import extract_key, save_key
     from .qq_source import locate
@@ -172,6 +188,19 @@ def main(argv=None) -> int:
     export.add_argument('--mask', action='store_true', help='脱敏导出：联系人显示为“联系人 A”')
     export.add_argument('--redact', help='逗号或换行分隔的敏感词，不进入词频表、词云与叙述')
     export.set_defaults(func=cmd_export)
+
+    grouped = sub.add_parser('export-group', parents=[common],
+                             help='导出两组的逐案统计与汇总 ZIP（默认脱敏）')
+    grouped.add_argument('--a', action='append', default=[], required=True, help='A 组成员（wxid 或演示联系人，可重复）')
+    grouped.add_argument('--b', action='append', default=[], required=True, help='B 组成员（wxid 或演示联系人，可重复）')
+    grouped.add_argument('--a-name', default='A 组')
+    grouped.add_argument('--b-name', default='B 组')
+    grouped.add_argument('--start')
+    grouped.add_argument('--end')
+    grouped.add_argument('--names', action='store_true', help='额外生成 names.csv（case_id → 显示名）')
+    grouped.add_argument('--redact', help='命中显示名时以“已脱敏”替代')
+    grouped.add_argument('--out', default='分组导出')
+    grouped.set_defaults(func=cmd_export_group)
 
     qqkey = sub.add_parser('qq-key', parents=[common], help='从运行中的 QQ 提取数据库密钥（只读进程内存）')
     qqkey.add_argument('--verify-with', help='用于校验的库，默认与 nt_msg.db 同目录的 settings.db')

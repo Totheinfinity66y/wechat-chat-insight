@@ -963,6 +963,7 @@ function bootOffline({ data, clouds }) {
   $('setup-bar').remove();
   $('analysis-form').remove();
   $('report-panel').remove();
+  $('group-panel').remove();
   const failures = renderAll(data, clouds);
   if (failures.length) {
     const message = document.createElement('p');
@@ -1033,6 +1034,9 @@ function bootLive() {
   let searchVersion = 0;
   let options = [];
   let active = -1;
+  let groupContacts = null;
+  let groupLoading = false;
+  const groupSelected = { a: new Set(), b: new Set() };
 
   function api(path, query = new URLSearchParams()) {
     if (profile && source !== 'qq') query.set('profile', profile);
@@ -1166,6 +1170,12 @@ function bootLive() {
     completed = null;
     charts.splice(0).forEach((chart) => chart.dispose());
     deferred.clear();
+    groupContacts = null;
+    groupSelected.a.clear();
+    groupSelected.b.clear();
+    $('group-a-list').innerHTML = '<p class="caption">展开后加载联系人…</p>';
+    $('group-b-list').innerHTML = '<p class="caption">展开后加载联系人…</p>';
+    $('group-status').textContent = '';
     $('hero-range').textContent = '';
     $('chapter-nav').hidden = true;
     $('result').hidden = true;
@@ -1388,10 +1398,12 @@ function bootLive() {
       };
       status.textContent = completed.status;
       $('report-scope').textContent = `${data.meta.contact} · ${data.meta.first.slice(0, 10)} — ${data.meta.last.slice(0, 10)}`;
+      $('group-scope').textContent = `日期沿用当前筛选：${data.meta.first.slice(0, 10)} — ${data.meta.last.slice(0, 10)}；勾选 A、B 两组后生成 ZIP（默认脱敏）。`;
       clearReport();
       mobile.href = api('mobile', new URLSearchParams(query));
       mobile.hidden = data.meta.messages > 250000;
       reportPanel.hidden = false;
+      if ($('group-panel').open) loadGroupContacts();
       try {
         await loadSections();
       } catch (error) {
@@ -1445,6 +1457,134 @@ function bootLive() {
       reportButton.disabled = false;
     }
   });
+
+  function renderGroupLists() {
+    if (!groupContacts) return;
+    const term = $('group-search').value.trim().toLowerCase();
+    const items = term
+      ? groupContacts.filter((item) => [item.label, item.nickname, item.wxid]
+          .some((value) => String(value || '').toLowerCase().includes(term)))
+      : groupContacts;
+    for (const key of ['a', 'b']) {
+      const other = key === 'a' ? 'b' : 'a';
+      const host = $(`group-${key}-list`);
+      if (!items.length) {
+        host.innerHTML = '<p class="caption">没有匹配的联系人。</p>';
+        continue;
+      }
+      host.innerHTML = items.map((item) => {
+        const checked = groupSelected[key].has(item.wxid);
+        const disabled = groupSelected[other].has(item.wxid);
+        return `<label class="group-item"><input type="checkbox" data-group="${key}" value="${escapeHTML(item.wxid)}"${checked ? ' checked' : ''}${disabled ? ' disabled' : ''}><span>${escapeHTML(item.label)}</span></label>`;
+      }).join('');
+    }
+  }
+
+  async function loadGroupContacts() {
+    if (groupContacts || groupLoading) return;
+    groupLoading = true;
+    $('group-status').textContent = '正在加载联系人…';
+    try {
+      const data = await getJSON(api('contacts', new URLSearchParams()));
+      groupContacts = data.contacts || [];
+      renderGroupLists();
+      $('group-status').textContent = groupContacts.length
+        ? `已加载 ${groupContacts.length} 位联系人。` : '没有可用的联系人。';
+    } catch (error) {
+      $('group-status').textContent = error.message;
+    } finally {
+      groupLoading = false;
+    }
+  }
+
+  function selectAllGroup(key) {
+    if (!groupContacts) return;
+    const other = key === 'a' ? 'b' : 'a';
+    groupContacts.forEach((item) => {
+      if (!groupSelected[other].has(item.wxid)) groupSelected[key].add(item.wxid);
+    });
+    renderGroupLists();
+  }
+
+  async function exportGroup() {
+    const a = [...groupSelected.a], b = [...groupSelected.b];
+    const button = $('group-export');
+    if (!a.length || !b.length) {
+      $('group-status').textContent = '请为 A、B 两组各选择至少 1 位联系人。';
+      return;
+    }
+    if (a.length + b.length > 50) {
+      $('group-status').textContent = '两组总人数不能超过 50 人。';
+      return;
+    }
+    const aName = $('group-a-name').value.trim() || 'A 组';
+    const bName = $('group-b-name').value.trim() || 'B 组';
+    if (aName === bName) {
+      $('group-status').textContent = 'A 组与 B 组请使用不同的名称。';
+      return;
+    }
+    const query = new URLSearchParams();
+    a.forEach((value) => query.append('a', value));
+    b.forEach((value) => query.append('b', value));
+    query.set('a_name', aName);
+    query.set('b_name', bName);
+    if ($('start').value) query.set('start', $('start').value);
+    if ($('end').value) query.set('end', $('end').value);
+    if ($('group-names').checked) query.set('names', '1');
+    if ($('report-redact').value.trim()) query.set('redact', $('report-redact').value.trim());
+    button.disabled = true;
+    $('group-status').textContent = '正在生成分组 ZIP…';
+    try {
+      const response = await fetch(api('group/export', query));
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || `本地服务返回错误（${response.status}）。`);
+      }
+      const blob = await response.blob();
+      const disposition = response.headers.get('Content-Disposition') || '';
+      const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+      const filename = match ? decodeURIComponent(match[1]) : '分组统计.zip';
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      link.style.display = 'none';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      $('group-status').textContent = `已生成 ${a.length + b.length} 个个例，下载 ${filename}。`;
+    } catch (error) {
+      $('group-status').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  $('group-panel').addEventListener('toggle', () => {
+    if ($('group-panel').open) loadGroupContacts();
+  });
+  for (const key of ['a', 'b']) {
+    $(`group-${key}-list`).addEventListener('change', (event) => {
+      const box = event.target.closest('input[data-group]');
+      if (!box) return;
+      if (box.checked) groupSelected[key].add(box.value);
+      else groupSelected[key].delete(box.value);
+      renderGroupLists();
+    });
+    $(`group-select-${key}`).addEventListener('click', () => selectAllGroup(key));
+    $(`group-clear-${key}`).addEventListener('click', () => {
+      groupSelected[key].clear();
+      renderGroupLists();
+    });
+  }
+  $('group-clear').addEventListener('click', () => {
+    groupSelected.a.clear();
+    groupSelected.b.clear();
+    renderGroupLists();
+  });
+  $('group-search').addEventListener('input', renderGroupLists);
+  $('group-export').addEventListener('click', exportGroup);
 
   function privacyChanged() {
     if (analysing || !completed) return;

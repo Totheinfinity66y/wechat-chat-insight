@@ -35,6 +35,13 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 
 页面上的文字结论由这些数字直接生成，每个数都能在“统计附录”里找到对应表格与符号说明。
 
+## 脱敏与分组导出
+
+- **脱敏报告**：在「保存报告」里勾选「脱敏导出」，联系人在页面、HTML、JSON 与文件名里统一显示为「联系人 A」，wxid 与分库名一并隐藏；在「追加隐藏词」里填词（逗号或换行分隔）后，词频表、词差异表、词云、结论 / 故事 / 假设都不再出现这些词。状态栏会显示「已脱敏：联系人 A」和过滤项数。
+- **分组导出**：展开「分组导出（课程数据收集）」，填写 A / B 组名称并从两列里勾选联系人，点「生成分组 ZIP」。ZIP 里 `cases.csv` 是每个个例一行（伪名 A-01 / B-01），`groups.csv` 是组 × 指标汇总（比例类附合并 k/n 与 Wilson 95% 区间），`summary.json` 记录参数、组名、列定义与公式，`README.txt` 说明口径与隐私边界。默认不含姓名；勾选「导出联系人姓名」才会额外生成 `names.csv`。
+- 分组导出只做描述统计，**应用内不做显著性检验**；建议把 `cases.csv` 带到 SPSS / R 里做 Welch t 或 Mann–Whitney，小样本时优先看区间。`groups.csv` 的 `pooled_pct` 是合并 k/n 的粗比例，逐案的 `reply_*_pct` 是 Kaplan–Meier 估计，两者可能略有差异。
+- 脱敏不等于匿名化：行为组合仍可能被熟悉的人推断；`names.csv` 请与统计文件分开保管。
+
 ## 命令行
 
 ```bash
@@ -45,6 +52,8 @@ wechat-insight serve --demo --open                   # 合成数据
 wechat-insight contacts -q 一鸿                       # 看哪些人能分析
 wechat-insight export --contact 一鸿 --out report    # 直接导出离线报告
 wechat-insight export --contact 一鸿 --sections symmetry,response,words
+wechat-insight export --contact 一鸿 --mask --redact "毕业,宿舍"
+wechat-insight export-group --demo --a demo_peer_1 --b demo_elder_1 --names
 ```
 
 密钥目录不用手填：工具会依次找 `~/.wechat-cli`、桌面、下载、文档；找不到时页面上可以手动指定。
