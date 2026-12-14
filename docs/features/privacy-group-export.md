@@ -55,6 +55,7 @@
 - 匹配规则：token 等于敏感词，或敏感词长度 ≥ 2 且是 token 的子串（宁可多删）。
 - payload 只增加 `words.redacted_count`（整数），**不回传敏感词原文**。
 - 词云在分词计数阶段过滤（`words.cloud(..., exclude=…)`）；若过滤后无词，返回「已脱敏：词云未导出」占位图，绝不回退到未过滤词频。
+- 脱敏模式下 `/api/analysis` 不返回 `/api/wordcloud?contact=…` 链接（否则 wxid 会回显在“已脱敏”payload 里），而是把过滤后的词云直接以 `data:image/png;base64,…` 嵌入 `clouds['全部']`；`/api/wordcloud` 路由仍保留 `mask/redact` 参数，供直接请求使用。
 - 敏感词只在请求内使用，不写日志、不落盘；离线 HTML 不嵌入敏感词列表。
 
 ### 3.4 前端
@@ -110,6 +111,8 @@
 
 校验：两组各至少 1 人、互不重叠、总人数 ≤ 50；错误通过 `_error` 返回中文原因，**不回显联系人姓名或敏感词**。
 
+分组清单通过 `/api/contacts?limit=50` 加载（服务端把 `limit` 限制在 1–50，默认仍为 40），因此与 50 人上限一致。
+
 ### 4.3 逐案轻量路径
 
 `analysis.prepare` → `daily_series` → `rhythm` → `response` → `sessions`。
@@ -126,6 +129,8 @@ sessions_30,median_session_min,balance_index
 
 - `reply_peer_30_pct` = 对方在 30 分钟内接我话的 Kaplan–Meier 比例（`response.by_person[对方].within_30`）。
 - `balance_index = 1 − 2 × |me_share − 0.5|`。
+- 某一方从未获得接话机会（`reply_*_opportunities = 0`）时，对应的 `reply_*_pct` 留空而不是写 0，组汇总也只统计有效个例；`median_session_min` 在 30 分钟阈值下没有完整会话时同样留空。
+- 组汇总的 `sd` 在有效个例少于 2 个时留空（样本标准差无定义），不写 0。
 
 ### 4.4 组汇总
 
@@ -166,7 +171,7 @@ group,n,metric,mean,sd,median,min,max,pooled_k,pooled_n,pooled_pct,ci_low,ci_hig
 
 ### 7.1 自动化测试
 
-`./.venv/Scripts/python.exe -m pytest -q -p no:warnings` → **58 passed**（既有 45 + 新增 13）：
+`./.venv/Scripts/python.exe -m pytest -q -p no:warnings` → **61 passed**（既有 45 + 新增 16）：
 
 - 演示 7 人、seed 与 wxid 映射；
 - 脱敏 meta / shards / notes / `masked`；
@@ -178,7 +183,9 @@ group,n,metric,mean,sd,median,min,max,pooled_k,pooled_n,pooled_pct,ci_low,ci_hig
 - 默认 ZIP 无姓名与 wxid、`names.csv` 开关；
 - 空组 / 重叠 / >50 / 未知联系人中文报错且不回显 wxid；
 - 脱敏离线 HTML 无原名、标题与文件名正确；
-- `/api/analysis` 的词云 URL 携带 `mask/redact` 并返回 PNG。
+- 脱敏 `/api/analysis` 整包文本不含 wxid / 原名 / 敏感词，词云改为内嵌 data URL；非脱敏路径的词云 URL 仍携带 `contact/redact`，`/api/wordcloud` 直连返回 PNG；
+- 单向对话（无接话机会）的 `reply_*_pct` 留空、组汇总 `n=0`，单例组的 `sd` 留空；
+- `/api/contacts?limit=50` 为分组清单返回最多 50 人，`limit` 越界被夹到 1–50。
 
 ### 7.2 浏览器实测（演示 7 人，1440×1000）
 
@@ -192,7 +199,8 @@ group,n,metric,mean,sd,median,min,max,pooled_k,pooled_n,pooled_pct,ci_low,ci_hig
 - `curl /api/group/export`（A 3 人 / B 3 人）→ ZIP 仅 `cases.csv`、`groups.csv`、`summary.json`、`README.txt`；cases 6 行、groups 34 行；全文件 grep 姓名 / wxid 为 0；`privacy.masked=true`、`names_included=false`。
 - `names=1` → 额外 `names.csv`（6 行，`case_id,group,display_name`），cases 仍只有伪名。
 - `export --demo --contact 演示好友 --mask --redact 复习` → 文件名 `聊天洞察报告-已脱敏.html`；HTML 中 `演示好友`、`demo_contact`、`复习` 计数均为 0。
-- 脱敏离线报告：`/api/report/prepare` 生成的 HTML 外部 `<script src>` 与 `<link rel=stylesheet>` 均为 0；浏览器打开后 4 个 ECharts canvas 正常渲染，标题为「聊天洞察报告-已脱敏」，正文无原名与敏感词，页面不含报告 / 分组面板。
+- 脱敏离线报告（全章节）：`/api/report` 生成的 HTML 外部 `<script src>` 与 `<link rel=stylesheet>` 均为 0；浏览器打开后 13 个 ECharts canvas 正常渲染，标题为「聊天洞察报告-已脱敏」，正文无原名与敏感词，页面不含报告 / 分组面板；整份 HTML 中 `演示好友`、`demo_contact`、`复习`、`图书馆` 计数均为 0。
+- 脱敏 `/api/analysis` 整包 JSON 中 `demo_contact`、`演示好友`、敏感词计数均为 0，`clouds['全部']` 为过滤后的 PNG data URL（约 200 KB base64）。
 
 ### 7.4 NOT_CHECKED
 

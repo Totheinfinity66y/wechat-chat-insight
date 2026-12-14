@@ -1,6 +1,7 @@
 """Local HTTP interface and static asset server (stdlib only, no external service)."""
 from __future__ import annotations
 
+import base64
 import json
 import re
 import threading
@@ -34,14 +35,14 @@ class State:
         self.cloud_cache: dict[tuple, bytes] = {}
         self.html_cache: dict[tuple, str] = {}
 
-    def contacts(self, query: str = '') -> list[dict]:
+    def contacts(self, query: str = '', limit: int = 40) -> list[dict]:
         items = sample.contacts() if self.demo else self.source.contacts()
         if query:
             lowered = query.lower()
             items = [item for item in items
                      if lowered in item['label'].lower() or lowered in item['nickname'].lower()
                      or lowered in item['wxid'].lower()]
-        return items[:40]
+        return items[:limit]
 
     def conversation(self, contact: str) -> Conversation:
         if self.demo:
@@ -314,7 +315,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.registry.setup(profile))
             if path == '/api/contacts':
                 state = self.registry.state(source, profile, demo)
-                return self._json({'contacts': state.contacts(query.get('q', '').strip())})
+                try:
+                    limit = max(1, min(50, int(query.get('limit', '40'))))
+                except ValueError:
+                    limit = 40
+                return self._json({'contacts': state.contacts(query.get('q', '').strip(), limit=limit)})
             if path == '/api/sections':
                 return self._json({'sections': [{'key': key, 'label': label} for key, label in report.SECTIONS],
                                    'default': report.WEB_DEFAULT_SECTIONS})
@@ -326,19 +331,29 @@ class Handler(BaseHTTPRequestHandler):
                 bundle = state.bundle(contact, query.get('start'), query.get('end'),
                                       mask=mask, redact=redact)
                 payload = {key: value for key, value in bundle.items() if key != 'frame'}
-                cloud_query = {key: query[key] for key in ('start', 'end') if key in query}
                 if mask:
-                    cloud_query['mask'] = '1'
-                if redact:
-                    cloud_query['redact'] = redact
-                if demo:
-                    cloud_query['demo'] = '1'
-                elif state.profile is not None and source != 'qq':
-                    cloud_query['profile'] = str(state.profile.root.resolve())
-                if source:
-                    cloud_query['source'] = source
-                cloud_query['contact'] = contact
-                payload['clouds'] = {'全部': '/api/wordcloud?' + urlencode(cloud_query)}
+                    # A wordcloud URL would echo the raw wxid/name back into the
+                    # "masked" payload, so embed the image instead.
+                    try:
+                        image = state.cloud(contact, 'all', 'all', query.get('start'), query.get('end'),
+                                            mask=True, redact=redact)
+                    except ValueError:
+                        payload['clouds'] = {}
+                    else:
+                        payload['clouds'] = {
+                            '全部': 'data:image/png;base64,' + base64.b64encode(image).decode('ascii')}
+                else:
+                    cloud_query = {key: query[key] for key in ('start', 'end') if key in query}
+                    if redact:
+                        cloud_query['redact'] = redact
+                    if demo:
+                        cloud_query['demo'] = '1'
+                    elif state.profile is not None and source != 'qq':
+                        cloud_query['profile'] = str(state.profile.root.resolve())
+                    if source:
+                        cloud_query['source'] = source
+                    cloud_query['contact'] = contact
+                    payload['clouds'] = {'全部': '/api/wordcloud?' + urlencode(cloud_query)}
                 return self._json(payload)
             if path == '/api/wordcloud':
                 state = self.registry.state(source, profile, demo)

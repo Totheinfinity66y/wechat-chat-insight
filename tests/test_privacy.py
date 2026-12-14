@@ -121,14 +121,27 @@ def test_masked_offline_report_contains_no_originals(server):
     assert '已脱敏' in urllib.parse.unquote(disposition)
 
 
-def test_analysis_and_cloud_urls_carry_privacy_parameters(server):
+def test_masked_analysis_embeds_cloud_and_hides_contact(server):
     query = urllib.parse.urlencode({'contact': 'demo_contact', 'mask': '1',
                                     'redact': '晚安', 'start': '2020-01-01', 'end': '2030-12-31'})
     _, body = fetch(f'{server}/api/analysis?{query}')
     payload = json.loads(body)
     cloud = payload['clouds']['全部']
-    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(cloud).query)
-    assert parsed['mask'] == ['1'] and parsed['redact'] == ['晚安']
+    assert cloud.startswith('data:image/png;base64,')
     assert payload['meta']['contact'] == privacy.MASK_CONTACT
+    text = json.dumps(payload, ensure_ascii=False)
+    for token in ('demo_contact', '演示好友', '晚安'):
+        assert token not in text
+
+
+def test_plain_analysis_cloud_url_and_wordcloud_route_keep_privacy_parameters(server):
+    plain = urllib.parse.urlencode({'contact': 'demo_contact', 'redact': '晚安'})
+    _, body = fetch(f'{server}/api/analysis?{plain}')
+    cloud = json.loads(body)['clouds']['全部']
+    parsed = urllib.parse.parse_qs(urllib.parse.urlparse(cloud).query)
+    assert parsed['contact'] == ['demo_contact'] and parsed['redact'] == ['晚安']
+    query = urllib.parse.urlencode({'contact': 'demo_contact', 'mask': '1',
+                                    'redact': '晚安', 'start': '2020-01-01', 'end': '2030-12-31'})
     if words.font_path():
-        assert fetch(server + cloud)[1].startswith(b'\x89PNG\r\n\x1a\n')
+        status, image = fetch(f'{server}/api/wordcloud?{query}')
+        assert status == 200 and image.startswith(b'\x89PNG\r\n\x1a\n')

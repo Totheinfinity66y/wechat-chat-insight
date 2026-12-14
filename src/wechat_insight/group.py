@@ -104,6 +104,11 @@ def _case_state(state, wxid: str, case_id: str, group: str, start, end) -> dict:
     observed = int(len(daily))
     active = int(sum(1 for row in daily if row['total'] > 0))
     share = me / total if total else None
+
+    def reply_pct(person: dict, key: str):
+        # No opportunities means the Kaplan–Meier estimate is undefined, not 0%.
+        return person.get(key, 0.0) if int(person.get('opportunities') or 0) else ''
+
     row = {
         'group': group,
         'case_id': case_id,
@@ -115,14 +120,14 @@ def _case_state(state, wxid: str, case_id: str, group: str, start, end) -> dict:
         'active_days': active,
         'active_share_pct': _round(100 * active / observed) if observed else '',
         'median_gap_min': rhythm.get('median_min') if rhythm.get('gaps') else '',
-        'reply_me_5_pct': me_row.get('within_5', 0.0),
-        'reply_peer_5_pct': peer_row.get('within_5', 0.0),
-        'reply_me_30_pct': me_row.get('within_30', 0.0),
-        'reply_peer_30_pct': peer_row.get('within_30', 0.0),
+        'reply_me_5_pct': reply_pct(me_row, 'within_5'),
+        'reply_peer_5_pct': reply_pct(peer_row, 'within_5'),
+        'reply_me_30_pct': reply_pct(me_row, 'within_30'),
+        'reply_peer_30_pct': reply_pct(peer_row, 'within_30'),
         'reply_me_opportunities': int(me_row.get('opportunities', 0)),
         'reply_peer_opportunities': int(peer_row.get('opportunities', 0)),
         'sessions_30': int(session_30.get('count', 0)),
-        'median_session_min': session_30.get('median_minutes', 0.0),
+        'median_session_min': (session_30.get('median_minutes') if session_30.get('count') else ''),
         'balance_index': _round(1 - 2 * abs(share - 0.5), 3) if share is not None else '',
     }
     counters = {
@@ -149,7 +154,7 @@ def _aggregate(cases: list[dict], a_name: str, b_name: str) -> list[dict]:
             values = [case['row'][metric] for case in items
                       if case['row'][metric] not in (None, '')]
             mean = round(statistics.fmean(values), 3) if values else ''
-            sd = round(statistics.stdev(values), 3) if len(values) > 1 else (0.0 if values else '')
+            sd = round(statistics.stdev(values), 3) if len(values) > 1 else ''
             median = round(statistics.median(values), 3) if values else ''
             row = {
                 'group': group, 'n': len(values), 'metric': metric,

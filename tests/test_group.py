@@ -9,8 +9,10 @@ import zipfile
 
 import pytest
 
-from wechat_insight import group
+import wechat_insight.server as server_module
+from wechat_insight import group, sample
 from wechat_insight.server import State, serve
+from wechat_insight.source import Conversation
 
 
 @pytest.fixture()
@@ -128,3 +130,43 @@ def test_group_validation_errors_are_chinese_and_do_not_echo_wxids(server):
     code, message = error([('a', 'secret_person'), ('b', 'demo_elder_1')])
     assert 'secret_person' not in message
     assert 'A-01' in message
+
+
+class OneWayState:
+    """Minimal State stand-in whose contacts only ever send messages as 我."""
+
+    def __init__(self):
+        frame = sample.frame(days=40, seed=77)
+        self.frame = frame[frame.sender == '我'].copy()
+
+    def conversation(self, wxid):
+        return Conversation(wxid=wxid, remark=wxid, nickname=wxid,
+                            frame=self.frame, shards=[], wal_pages=0)
+
+
+def test_group_reply_rates_are_blank_without_opportunities():
+    body, _ = group.build_zip(OneWayState(), a=['one'], b=['two'],
+                              a_name='A', b_name='B', start=None, end=None)
+    archive = zip_from(body)
+    cases = rows_from(archive, 'cases.csv')
+    assert len(cases) == 2
+    for row in cases:
+        assert int(row['reply_me_opportunities']) == 0
+        assert row['reply_me_5_pct'] == '' and row['reply_me_30_pct'] == ''
+    groups = rows_from(archive, 'groups.csv')
+    reply = next(row for row in groups if row['metric'] == 'reply_me_5_pct')
+    assert reply['n'] == '0' and reply['mean'] == '' and reply['sd'] == ''
+    assert reply['pooled_n'] == '0' and reply['pooled_pct'] == ''
+    totals = next(row for row in groups if row['metric'] == 'messages_total')
+    assert totals['n'] == '1' and totals['sd'] == ''
+
+
+def test_contacts_endpoint_limit_matches_group_cap(server, monkeypatch):
+    fake = [{'wxid': f'w{index}', 'remark': '', 'nickname': f'n{index}', 'label': f'L{index}'}
+            for index in range(60)]
+    monkeypatch.setattr(server_module.sample, 'contacts', lambda: fake)
+    assert len(State(demo=True).contacts()) == 40
+    _, body = fetch(f'{server}/api/contacts?demo=1&limit=50')
+    assert len(json.loads(body)['contacts']) == 50
+    _, body = fetch(f'{server}/api/contacts?demo=1&limit=999')
+    assert len(json.loads(body)['contacts']) == 50

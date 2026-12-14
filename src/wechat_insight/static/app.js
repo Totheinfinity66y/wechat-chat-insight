@@ -1485,7 +1485,7 @@ function bootLive() {
     groupLoading = true;
     $('group-status').textContent = '正在加载联系人…';
     try {
-      const data = await getJSON(api('contacts', new URLSearchParams()));
+      const data = await getJSON(api('contacts', new URLSearchParams({ limit: '50' })));
       groupContacts = data.contacts || [];
       renderGroupLists();
       $('group-status').textContent = groupContacts.length
