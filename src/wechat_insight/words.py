@@ -12,6 +12,7 @@ from pathlib import Path
 import jieba
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
+from PIL import Image, ImageDraw, ImageFont
 from scipy.special import ndtr
 from wordcloud import WordCloud
 
@@ -79,10 +80,21 @@ def decode(value) -> str:
     return value or ''
 
 
+def _blocked_words(blocked) -> set[str]:
+    return {unicodedata.normalize('NFKC', str(word)).casefold() for word in (blocked or ()) if str(word).strip()}
+
+
+def _is_blocked(token: str, blocked: set[str]) -> bool:
+    """Exact match, or a 2+ character sensitive word appearing inside the token."""
+    value = unicodedata.normalize('NFKC', token).casefold()
+    return any(value == word or (len(word) >= 2 and word in value) for word in blocked)
+
+
 def tokens(text: str, blocked: set[str] | None = None) -> list[str]:
     clean = URL.sub(' ', EMOJI.sub(' ', unicodedata.normalize('NFKC', text)))
+    excluded = _blocked_words(blocked)
     return [item for item in (token.strip() for token in jieba.lcut(clean, HMM=False))
-            if TOKEN.fullmatch(item) and item.lower() not in STOP and item not in (blocked or set())]
+            if TOKEN.fullmatch(item) and item.lower() not in STOP and not _is_blocked(item, excluded)]
 
 
 def corpus(frame: pd.DataFrame) -> pd.DataFrame:
@@ -96,13 +108,18 @@ def corpus(frame: pd.DataFrame) -> pd.DataFrame:
     return text
 
 
-def count(rows: list[tuple[str, str]]) -> dict:
-    """rows: (sender, text) pairs -> token, per-person and phrase counters."""
+def count(rows: list[tuple[str, str]], exclude=None) -> dict:
+    """rows: (sender, text) pairs -> token, per-person and phrase counters.
+
+    ``exclude`` removes tokens that equal or contain any sensitive word, so a
+    word cloud can be built without ever counting them.
+    """
+    blocked = _blocked_words(exclude)
     overall, mine, theirs, emoji, phrases = Counter(), Counter(), Counter(), Counter(), Counter()
     for sender, text in rows:
         for mark in EMOJI.findall(text):
             emoji[mark] += 1
-        parts = tokens(text)
+        parts = tokens(text, blocked)
         if not parts:
             continue
         overall.update(parts)
@@ -191,14 +208,34 @@ def analyse(frame: pd.DataFrame, top: int = 30) -> dict:
             'phrases': [{'phrase': phrase, 'count': n} for phrase, n in whole['phrases'].most_common(15)]}
 
 
-def cloud(frame: pd.DataFrame, month: str = 'all', who: str = 'all', limit: int = 140) -> bytes:
+def _placeholder_png(text: str, width: int = 1200, height: int = 720) -> bytes:
+    font = font_path()
+    if not font:
+        raise ValueError('未找到中文字体，请设置环境变量 WECHAT_INSIGHT_FONT 指向一个中文字体文件。')
+    image = Image.new('RGB', (width, height), 'white')
+    draw = ImageDraw.Draw(image)
+    face = ImageFont.truetype(font, 40)
+    box = draw.textbbox((0, 0), text, font=face)
+    x = max(0, (width - (box[2] - box[0])) // 2)
+    y = max(0, (height - (box[3] - box[1])) // 2)
+    draw.text((x, y), text, fill='#676b62', font=face)
+    buffer = io.BytesIO()
+    image.save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+def cloud(frame: pd.DataFrame, month: str = 'all', who: str = 'all', limit: int = 140,
+          exclude=None) -> bytes:
     text = corpus(frame)
     if month != 'all':
         text = text[text.month.eq(month)]
     if who != 'all':
         text = text[text.sender.eq(who)]
-    counts = count(list(zip(text.sender, text.text)))['overall']
+    counts = count(list(zip(text.sender, text.text)), exclude=exclude)['overall']
     if not counts:
+        if exclude:
+            # Never fall back to the unfiltered counts: an empty filtered set stays empty.
+            return _placeholder_png('已脱敏：词云未导出')
         raise ValueError('所选范围内没有可用的文本词频。')
     font = font_path()
     if not font:

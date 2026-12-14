@@ -42,6 +42,24 @@ def frame(days: int = 110, seed: int = 11, end: datetime | None = None) -> pd.Da
     return data
 
 
+DEMO_CONTACTS = [
+    {'wxid': 'demo_contact', 'remark': '演示好友', 'nickname': '演示好友', 'label': '演示好友', 'seed': 11},
+    {'wxid': 'demo_peer_1', 'remark': '小林', 'nickname': '小林', 'label': '小林', 'seed': 21},
+    {'wxid': 'demo_peer_2', 'remark': '阿岚', 'nickname': '阿岚', 'label': '阿岚', 'seed': 22},
+    {'wxid': 'demo_peer_3', 'remark': '小周', 'nickname': '小周', 'label': '小周', 'seed': 23},
+    {'wxid': 'demo_elder_1', 'remark': '王姨', 'nickname': '王姨', 'label': '王姨', 'seed': 31},
+    {'wxid': 'demo_elder_2', 'remark': '李叔', 'nickname': '李叔', 'label': '李叔', 'seed': 32},
+    {'wxid': 'demo_elder_3', 'remark': '陈伯', 'nickname': '陈伯', 'label': '陈伯', 'seed': 33},
+]
+
+
 def contacts() -> list[dict]:
-    return [{'wxid': 'demo_contact', 'remark': '演示好友', 'nickname': '演示好友',
-             'label': '演示好友'}]
+    return [{key: value for key, value in item.items() if key != 'seed'} for item in DEMO_CONTACTS]
+
+
+def demo_conversation(contact: str):
+    """Return (contact dict, synthetic frame) for a demo label / nickname / wxid."""
+    for item in DEMO_CONTACTS:
+        if contact in (item['wxid'], item['label'], item['nickname']):
+            return item, frame(seed=item['seed'])
+    return None, None

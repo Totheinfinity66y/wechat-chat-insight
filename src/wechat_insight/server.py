@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
-from . import analysis, conclusions, hypothesis, qq_source, reader, report, sample, words
+from . import analysis, conclusions, hypothesis, privacy, qq_source, reader, report, sample, words
 from .config import Profile, discover, load_profile
 from .source import Conversation, Source, SourceError
 
@@ -45,15 +45,17 @@ class State:
 
     def conversation(self, contact: str) -> Conversation:
         if self.demo:
-            names = {item[key] for item in sample.contacts() for key in ('label', 'wxid')}
-            if contact not in names:
-                raise SourceError('演示模式只有“演示好友”可用，请改用本机数据。')
-            return Conversation(wxid='demo_contact', remark='演示好友', nickname='演示好友',
-                                frame=sample.frame(), shards=['demo'], wal_pages=0)
+            item, frame = sample.demo_conversation(contact)
+            if item is None:
+                raise SourceError('演示模式只有内置联系人可用，请从列表选择。')
+            return Conversation(wxid=item['wxid'], remark=item['remark'], nickname=item['nickname'],
+                                frame=frame, shards=['demo'], wal_pages=0)
         return self.source.conversation(contact)
 
-    def bundle(self, contact: str, start: str | None, end: str | None) -> dict:
-        key = (contact, start or '', end or '')
+    def bundle(self, contact: str, start: str | None, end: str | None,
+               mask: bool = False, redact=()) -> dict:
+        redact = privacy.parse_redact(redact)
+        key = (contact, start or '', end or '', bool(mask), privacy.signature(redact))
         with self.lock:
             if key in self.cache:
                 return self.cache[key]
@@ -67,15 +69,22 @@ class State:
         if end:
             window = window[window.dt < pd.Timestamp(end, tz='Asia/Shanghai') + pd.Timedelta(days=1)]
         excluded = int(len(window) - len(frame))
-        meta = {'contact': conversation.remark or conversation.nickname or contact,
-                'nickname': conversation.nickname, 'remark': conversation.remark,
-                'wxid': conversation.wxid, 'shards': conversation.shards,
-                'wal_pages': conversation.wal_pages,
-                'source': '演示数据' if self.demo else self.source_label,
-                'timezone': 'Asia/Shanghai'}
+        source_label = '演示数据' if self.demo else self.source_label
+        if mask:
+            meta = {'contact': privacy.MASK_CONTACT, 'nickname': privacy.MASK_CONTACT,
+                    'remark': privacy.MASK_CONTACT, 'wxid': privacy.MASK_WXID,
+                    'shards': list(privacy.MASK_SHARDS), 'wal_pages': 0,
+                    'source': source_label, 'timezone': 'Asia/Shanghai', 'masked': True}
+        else:
+            meta = {'contact': conversation.remark or conversation.nickname or contact,
+                    'nickname': conversation.nickname, 'remark': conversation.remark,
+                    'wxid': conversation.wxid, 'shards': conversation.shards,
+                    'wal_pages': conversation.wal_pages,
+                    'source': source_label, 'timezone': 'Asia/Shanghai', 'masked': False}
         payload = analysis.build(frame, meta)
         keyword = words.analyse(frame)
-        if self.source_label.startswith('本机 QQ'):
+        redacted = privacy.filter_words(keyword, redact)
+        if source_label.startswith('本机 QQ'):
             payload['notes'] = [
                 '所有统计按北京时间自然日；同一条消息只计数一次。',
                 f'已排除 {excluded} 条系统提示或无法归属发送方的记录，它们不进入图表。',
@@ -87,8 +96,9 @@ class State:
                 '所有统计按北京时间自然日；同一条消息只计数一次。',
                 f'已排除 {excluded} 条系统提示或无法归属发送方的记录，它们不进入图表。',
                 '统计仅覆盖本机已同步的记录。若手机端有其他消息未同步，日总量和空档会被低估。',
-                f'本次读取的消息分库：{"、".join(conversation.shards) or "演示数据"}；'
-                f'另有 {conversation.wal_pages} 个已提交事务页合入。',
+                (privacy.MASK_NOTE if mask else
+                 f'本次读取的消息分库：{"、".join(conversation.shards) or "演示数据"}；'
+                 f'另有 {conversation.wal_pages} 个已提交事务页合入。'),
                 '正文只在本进程内用于分词与相似度计算，不会写入磁盘或发送到网络。',
             ]
         payload['conclusions'] = {
@@ -112,30 +122,35 @@ class State:
             or reader.takeaways(reader.timing_rows(frame), meta['contact'])
         )
         payload['notation'] = hypothesis.notation()
+        payload['redaction'] = {'masked': bool(mask), 'redacted_count': redacted}
         payload['frame'] = frame
         with self.lock:
             self.cache[key] = payload
         return payload
 
-    def cloud(self, contact: str, month: str, who: str, start: str | None, end: str | None) -> bytes:
-        key = (contact, month, who, start or '', end or '')
+    def cloud(self, contact: str, month: str, who: str, start: str | None, end: str | None,
+              mask: bool = False, redact=()) -> bytes:
+        redact = privacy.parse_redact(redact)
+        key = (contact, month, who, start or '', end or '', bool(mask), privacy.signature(redact))
         with self.lock:
             if key in self.cloud_cache:
                 return self.cloud_cache[key]
-        bundle = self.bundle(contact, start, end)
-        data = words.cloud(bundle['frame'], month=month, who=who)
+        bundle = self.bundle(contact, start, end, mask=mask, redact=redact)
+        data = words.cloud(bundle['frame'], month=month, who=who, exclude=redact)
         with self.lock:
             self.cloud_cache[key] = data
         return data
 
-    def html(self, contact: str, start: str | None, end: str | None, sections: str | None) -> str:
+    def html(self, contact: str, start: str | None, end: str | None, sections: str | None,
+             mask: bool = False, redact=()) -> str:
+        redact = privacy.parse_redact(redact)
         keys = tuple(report.normalise(sections))
-        cache_key = (contact, start or '', end or '', keys)
+        cache_key = (contact, start or '', end or '', keys, bool(mask), privacy.signature(redact))
         with self.lock:
             if cache_key in self.html_cache:
                 return self.html_cache[cache_key]
-        bundle = self.bundle(contact, start, end)
-        html = report.build_html(bundle, sections=list(keys))
+        bundle = self.bundle(contact, start, end, mask=mask, redact=redact)
+        html = report.build_html(bundle, sections=list(keys), exclude=redact)
         with self.lock:
             self.html_cache[cache_key] = html
         return html
@@ -306,9 +321,16 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/analysis':
                 state = self.registry.state(source, profile, demo)
                 contact = query.get('contact', '')
-                bundle = state.bundle(contact, query.get('start'), query.get('end'))
+                mask = query.get('mask') == '1'
+                redact = query.get('redact', '')
+                bundle = state.bundle(contact, query.get('start'), query.get('end'),
+                                      mask=mask, redact=redact)
                 payload = {key: value for key, value in bundle.items() if key != 'frame'}
                 cloud_query = {key: query[key] for key in ('start', 'end') if key in query}
+                if mask:
+                    cloud_query['mask'] = '1'
+                if redact:
+                    cloud_query['redact'] = redact
                 if demo:
                     cloud_query['demo'] = '1'
                 elif state.profile is not None and source != 'qq':
@@ -321,7 +343,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == '/api/wordcloud':
                 state = self.registry.state(source, profile, demo)
                 data = state.cloud(query.get('contact', ''), query.get('month', 'all'),
-                                   query.get('who', 'all'), query.get('start'), query.get('end'))
+                                   query.get('who', 'all'), query.get('start'), query.get('end'),
+                                   mask=query.get('mask') == '1', redact=query.get('redact', ''))
                 self.send_response(HTTPStatus.OK)
                 self.send_header('Content-Type', 'image/png')
                 self.send_header('Content-Length', str(len(data)))
@@ -339,7 +362,9 @@ class Handler(BaseHTTPRequestHandler):
                 state = self.registry.state(source, profile, demo)
                 contact = query.get('contact', '')
                 start, end = query.get('start'), query.get('end')
-                bundle = state.bundle(contact, start, end)
+                mask = query.get('mask') == '1'
+                redact = query.get('redact', '')
+                bundle = state.bundle(contact, start, end, mask=mask, redact=redact)
                 label = bundle['meta']['contact']
                 name = re.sub(r'[\x00-\x1f<>:"/\\|?*]', '-', label).strip(' .')[:60] or '对话'
                 if path == '/api/mobile':
@@ -349,9 +374,9 @@ class Handler(BaseHTTPRequestHandler):
                                'messages': reader.timing_rows(bundle['frame'])}
                     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
                     return self._file(body, f'聊天记录-{name}.json', 'application/json; charset=utf-8')
-                html = state.html(contact, start, end, query.get('sections'))
+                html = state.html(contact, start, end, query.get('sections'), mask=mask, redact=redact)
                 body = html.encode('utf-8')
-                filename = f'聊天记录报告-{name}.html'
+                filename = '聊天洞察报告-已脱敏.html' if mask else f'聊天记录报告-{name}.html'
                 if path == '/api/report/prepare':
                     link = self.registry.prepare_report(body, filename)
                     return self._json({'download': link, 'preview': link + '?view=1'})

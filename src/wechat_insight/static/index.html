@@ -55,6 +55,12 @@
 <section class="report-panel" id="report-panel" aria-labelledby="report-heading" hidden>
   <h2 id="report-heading">保存报告</h2>
   <p id="report-scope" class="caption"></p>
+  <div class="report-privacy">
+    <label class="report-toggle"><input type="checkbox" id="report-mask"> 脱敏导出（联系人显示为“联系人 A”）</label>
+    <label class="report-redact" for="report-redact">追加隐藏词</label>
+    <input type="text" id="report-redact" placeholder="逗号或换行分隔，例如：毕业, 宿舍" autocomplete="off">
+    <span class="caption">勾选脱敏并填写隐藏词后，图表、词表与报告都不再出现这些词。</span>
+  </div>
   <details class="report-picker">
     <summary>选择报告内容</summary>
     <div class="report-mini"><button type="button" class="plain" id="select-all">全选</button><button type="button" class="plain" id="select-none">全不选</button></div>

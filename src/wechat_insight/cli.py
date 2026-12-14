@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import report, sample
+from . import privacy, report, sample
 from .config import load_profile
 from .server import State, serve
 from .source import SourceError
@@ -83,24 +83,30 @@ def _csv(path: Path, rows: list[dict], fields: list[str]) -> None:
         writer.writerows(rows)
 
 
-def cmd_export(args) -> int:
-    if args.demo:
-        state = State(profile=None, demo=True)
-    elif getattr(args, 'qq', False):
+def _state(args) -> State:
+    if getattr(args, 'demo', False):
+        return State(profile=None, demo=True)
+    if getattr(args, 'qq', False):
         from .qq_source import QQSource, load_profile
         profile = load_profile(db=getattr(args, 'qq_db', None),
                                key_file=getattr(args, 'qq_key_file', None),
                                uin=getattr(args, 'qq_uin', None))
-        state = State(profile=profile, source=QQSource(profile))
-    else:
-        state = State(profile=_profile(args))
-    bundle = state.bundle(args.contact, args.start, args.end)
+        return State(profile=profile, source=QQSource(profile))
+    return State(profile=_profile(args))
+
+
+def cmd_export(args) -> int:
+    state = _state(args)
+    redact = privacy.parse_redact(getattr(args, 'redact', ''))
+    bundle = state.bundle(args.contact, args.start, args.end,
+                          mask=getattr(args, 'mask', False), redact=redact)
     payload = {key: value for key, value in bundle.items() if key != 'frame'}
 
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
-    html = report.build_html(bundle, sections=args.sections)
-    target = out / '聊天洞察报告.html'
+    html = report.build_html(bundle, sections=args.sections, exclude=redact)
+    name = '聊天洞察报告-已脱敏.html' if getattr(args, 'mask', False) else '聊天洞察报告.html'
+    target = out / name
     target.write_text(html, encoding='utf-8')
 
     serializable = json.loads(json.dumps(payload, ensure_ascii=False, default=str))
@@ -163,6 +169,8 @@ def main(argv=None) -> int:
     export.add_argument('--start')
     export.add_argument('--end')
     export.add_argument('--sections', help='逗号分隔的章节键，默认全部；可用 ' + ', '.join(k for k, _ in report.SECTIONS))
+    export.add_argument('--mask', action='store_true', help='脱敏导出：联系人显示为“联系人 A”')
+    export.add_argument('--redact', help='逗号或换行分隔的敏感词，不进入词频表、词云与叙述')
     export.set_defaults(func=cmd_export)
 
     qqkey = sub.add_parser('qq-key', parents=[common], help='从运行中的 QQ 提取数据库密钥（只读进程内存）')

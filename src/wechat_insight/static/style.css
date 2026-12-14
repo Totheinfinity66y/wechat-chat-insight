@@ -35,6 +35,11 @@
 .report-options input{accent-color:#557c73;width:15px;height:15px}
 .report-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .report-actions .caption{margin:0}
+.report-privacy{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:6px 0 12px}
+.report-toggle{display:flex;gap:8px;align-items:center;font-size:13px;color:#574d45;cursor:pointer}
+.report-toggle input{accent-color:#557c73;width:15px;height:15px}
+.report-redact{font-size:13px;color:#574d45}
+#report-redact{min-width:260px;padding:7px 10px;border:1px solid #d8d2c4;border-radius:8px;background:#fffefa;font:inherit;font-size:13px}
 @media(max-width:600px){.setup-bar{padding:12px 14px}.report-options{grid-template-columns:1fr}}
 
 .hero-intro { display: block; padding: 24px 0 17px; }

@@ -1280,7 +1280,12 @@ function bootLive() {
       if (nextReady && requested && nextSource !== requested) rememberSource(nextSource);
       paintSetup();
       if (auto && profile && source === 'wechat') profilePath.value = profile;
-      if (initial && info.demo && !input.value) input.value = '演示好友';
+      if (initial && info.demo && !input.value) {
+        try {
+          const list = await getJSON('/api/contacts?demo=1');
+          if (list.contacts?.length) input.value = list.contacts[0].label;
+        } catch (error) { /* leave the field empty; the user can pick a demo contact */ }
+      }
     } catch (error) {
       $('setup-title').textContent = '无法检查数据源';
       $('setup-detail').textContent = error.message;
@@ -1314,6 +1319,8 @@ function bootLive() {
       contact: selected?.wxid || input.value.trim(),
       start: $('start').value,
       end: $('end').value,
+      mask: $('report-mask').checked ? '1' : '',
+      redact: $('report-redact').value.trim(),
     };
   }
 
@@ -1368,11 +1375,15 @@ function bootLive() {
     try {
       const data = await getJSON(api('analysis', new URLSearchParams(query)));
       const failures = renderAll(data, data.clouds);
+      const privacy = [];
+      if (view.mask) privacy.push(`已脱敏：${data.meta.contact}`);
+      if (data.redaction?.redacted_count) privacy.push(`敏感词过滤 ${data.redaction.redacted_count} 项`);
       completed = {
         filters: view,
         query,
         contact: data.meta.contact,
         status: `完成 · ${data.meta.messages} 条消息 · ${data.meta.source}`
+          + (privacy.length ? ' · ' + privacy.join(' · ') : '')
           + (failures.length ? ' · 部分图表无法显示：' + failures.join('、') : ''),
       };
       status.textContent = completed.status;
@@ -1434,6 +1445,14 @@ function bootLive() {
       reportButton.disabled = false;
     }
   });
+
+  function privacyChanged() {
+    if (analysing || !completed) return;
+    clearReport();
+    analyse();
+  }
+  $('report-mask').addEventListener('change', privacyChanged);
+  $('report-redact').addEventListener('change', privacyChanged);
 
   input.value = params.get('contact') || '';
   $('start').value = params.get('start') || '';

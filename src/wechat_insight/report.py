@@ -82,6 +82,8 @@ def _hypothesis_cards(bundle: dict) -> str:
 
 def summary_html(bundle: dict) -> str:
     meta = bundle['meta']
+    masked = bool(meta.get('masked'))
+    title = '聊天洞察报告-已脱敏' if masked else '聊天记录报告'
     story = bundle.get('story') or []
     if story:
         cards = ''.join(
@@ -106,7 +108,7 @@ def summary_html(bundle: dict) -> str:
     return f'''<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>聊天记录报告</title>
+<title>{title}</title>
 <style>{katex_css()}</style>
 <style>
 body {{ margin:48px auto; padding:0 22px; max-width:820px; font:17px/1.85 system-ui,"Microsoft YaHei","PingFang SC",sans-serif; color:#283932; background:#f7f6f0; }}
@@ -146,21 +148,28 @@ button {{ font:inherit; padding:7px 14px; margin-top:14px; }}
 </html>'''
 
 
-def build_html(bundle: dict, sections: list[str] | str | None = None, clouds: dict | None = None) -> str:
+def build_html(bundle: dict, sections: list[str] | str | None = None, clouds: dict | None = None,
+               exclude=()) -> str:
     keys = normalise(sections)
     if keys == ['summary']:
         return summary_html(bundle)
+    masked = bool((bundle.get('meta') or {}).get('masked'))
     payload = {key: value for key, value in bundle.items() if key != 'frame'}
     if clouds is None:
         clouds = {}
         if 'words' in keys and bundle['words']['top']:
             try:
-                png = words.cloud(bundle['frame'])
+                if exclude:
+                    png = words.cloud(bundle['frame'], exclude=exclude)
+                else:
+                    png = words.cloud(bundle['frame'])
             except ValueError:
                 pass  # Counts remain available when the cloud has no usable font or tokens.
             else:
                 clouds['全部'] = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
     html = (STATIC / 'index.html').read_text(encoding='utf-8')
+    if masked:
+        html = re.sub(r'<title>.*?</title>', '<title>聊天洞察报告-已脱敏</title>', html, count=1)
     css = (STATIC / 'style.css').read_text(encoding='utf-8')
     echarts = (STATIC / 'echarts.min.js').read_text(encoding='utf-8')
     app = (STATIC / 'app.js').read_text(encoding='utf-8')
