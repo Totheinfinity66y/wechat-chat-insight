@@ -239,9 +239,14 @@ class Source:
     def _shards(self) -> list[str]:
         return [relative for _, relative in self._shard_paths()]
 
+    @staticmethod
+    def _shard_stem(relative: str) -> str:
+        name = relative.replace('\\', '/').rsplit('/', 1)[-1]
+        return name[:-3] if name.lower().endswith('.db') else name
+
     def missing_key_shards(self) -> list[str]:
         """Shard stems that exist on disk but have no cached key at all."""
-        return [Path(relative).stem for _, relative in self._shard_paths()
+        return [self._shard_stem(relative) for _, relative in self._shard_paths()
                 if not self.profile.key_for(relative)]
 
     def conversation(self, query: str) -> Conversation:
@@ -251,7 +256,7 @@ class Source:
         rows, shards, wal_pages = [], [], 0
         loaded, missing, failed = [], [], []
         for relative in self._shards():
-            stem = Path(relative).stem
+            stem = self._shard_stem(relative)
             if not self.profile.key_for(relative):
                 missing.append(stem)
                 continue

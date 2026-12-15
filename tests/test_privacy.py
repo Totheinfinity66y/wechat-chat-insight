@@ -126,8 +126,13 @@ def test_masked_analysis_embeds_cloud_and_hides_contact(server):
                                     'redact': '晚安', 'start': '2020-01-01', 'end': '2030-12-31'})
     _, body = fetch(f'{server}/api/analysis?{query}')
     payload = json.loads(body)
-    cloud = payload['clouds']['全部']
-    assert cloud.startswith('data:image/png;base64,')
+    if words.font_path():
+        cloud = payload['clouds']['全部']
+        assert cloud.startswith('data:image/png;base64,')
+    else:
+        # No CJK font on this runner: the masked path returns no cloud rather
+        # than falling back to unfiltered words or a wxid-bearing URL.
+        assert payload['clouds'] == {}
     assert payload['meta']['contact'] == privacy.MASK_CONTACT
     text = json.dumps(payload, ensure_ascii=False)
     for token in ('demo_contact', '演示好友', '晚安'):
