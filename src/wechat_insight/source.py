@@ -9,7 +9,7 @@ import hmac
 import re
 import sqlite3
 import struct
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -22,6 +22,7 @@ PAYLOAD = 4016
 SQLITE_MAGIC = b'SQLite format 3\x00'
 TZ = 'Asia/Shanghai'
 WXID = re.compile(r'^(wxid_[0-9A-Za-z]+)')
+SHARD_FILE = re.compile(r'^message_(\d+)\.db$', re.IGNORECASE)
 
 
 class SourceError(RuntimeError):
@@ -138,6 +139,9 @@ class Conversation:
     frame: pd.DataFrame
     shards: list[str]
     wal_pages: int
+    missing_shards: list[str] = field(default_factory=list)
+    failed_shards: list[str] = field(default_factory=list)
+    loaded_shards: list[str] = field(default_factory=list)
 
 
 class Source:
@@ -218,31 +222,54 @@ class Source:
             raise SourceError(f'“{query}”匹配多个联系人，请从下拉列表选择，或输入完整微信 ID。')
         return matches[0]
 
+    def _shard_paths(self) -> list[tuple[int, str]]:
+        """Discover numbered message shards on disk (message_0.db, message_1.db, ...)."""
+        directory = self.profile.db_dir / 'message'
+        try:
+            names = [entry.name for entry in directory.iterdir() if entry.is_file()]
+        except OSError:
+            return []
+        found = []
+        for name in names:
+            match = SHARD_FILE.match(name)
+            if match:
+                found.append((int(match.group(1)), f'message\\{name}'))
+        return sorted(found)
+
     def _shards(self) -> list[str]:
-        return sorted(relative for relative in self.profile.keys
-                      if relative.startswith('message\\message_')
-                      and relative.endswith('.db'))
+        return [relative for _, relative in self._shard_paths()]
+
+    def missing_key_shards(self) -> list[str]:
+        """Shard stems that exist on disk but have no cached key at all."""
+        return [Path(relative).stem for _, relative in self._shard_paths()
+                if not self.profile.key_for(relative)]
 
     def conversation(self, query: str) -> Conversation:
         contact = self.find(query)
         wxid = contact['wxid']
         table = 'Msg_' + hashlib.md5(wxid.encode()).hexdigest()
         rows, shards, wal_pages = [], [], 0
-        self_seen = None
+        loaded, missing, failed = [], [], []
         for relative in self._shards():
+            stem = Path(relative).stem
+            if not self.profile.key_for(relative):
+                missing.append(stem)
+                continue
+            stats = {}
             try:
-                stats = {}
                 connection = self._db(relative, stats)
             except SourceError:
+                failed.append(stem)
                 continue
             try:
+                loaded.append(stem)
                 if not connection.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
                 ).fetchone():
                     continue
-                shards.append(Path(relative).stem)
+                shards.append(stem)
                 wal_pages += stats.get('wal_pages', 0)
-                rows.extend(connection.execute(
+                rows.extend((stem, *row) for row in connection.execute(
                     f'''SELECT m.local_id, m.server_id, m.create_time, m.sort_seq,
                         n.user_name, m.local_type,
                         CASE WHEN m.local_type = 1 THEN m.message_content END
@@ -252,13 +279,24 @@ class Source:
             finally:
                 connection.close()
         if not rows:
-            raise SourceError(f'“{contact["label"]}”在本机记录中没有聊天数据。')
-        frame = pd.DataFrame(rows, columns=['local', 'server', 'ts', 'sort', 'account', 'kind', 'body'])
-        frame = frame.drop_duplicates('local').sort_values(['ts', 'sort', 'local']).reset_index(drop=True)
+            hint = ''
+            skipped = []
+            if missing:
+                skipped.append(f'{len(missing)} 个分库缺少密钥（{"、".join(missing)}）')
+            if failed:
+                skipped.append(f'{len(failed)} 个分库密钥失效或无法读取（{"、".join(failed)}）')
+            if skipped:
+                hint = f'；另有 {"；".join(skipped)}，结果可能不完整。'
+            raise SourceError(f'“{contact["label"]}”在本机记录中没有聊天数据{hint}')
+        frame = pd.DataFrame(rows, columns=['shard', 'local', 'server', 'ts', 'sort', 'account', 'kind', 'body'])
+        frame = (frame.drop_duplicates(['shard', 'local'])
+                 .sort_values(['ts', 'sort', 'shard', 'local'])
+                 .reset_index(drop=True))
         frame['dt'] = pd.to_datetime(frame.ts, unit='s', utc=True).dt.tz_convert(TZ)
         candidates = frame.loc[frame.account.ne(wxid) & frame.account.ne(''), 'account']
         self_wxid = self._self_wxid if self._self_wxid in set(candidates) else (
             candidates.mode().iat[0] if not candidates.empty else None)
         frame['sender'] = frame.account.map({self_wxid: '我', wxid: '对方'})
         return Conversation(wxid=wxid, remark=contact['remark'], nickname=contact['nickname'],
-                            frame=frame, shards=shards, wal_pages=wal_pages)
+                            frame=frame, shards=shards, wal_pages=wal_pages,
+                            missing_shards=missing, failed_shards=failed, loaded_shards=loaded)

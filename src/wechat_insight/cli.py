@@ -21,6 +21,7 @@ def _profile(args):
 
 
 def cmd_contacts(args) -> int:
+    source = None
     if args.demo:
         items = sample.contacts()
     elif getattr(args, 'qq', False):
@@ -31,7 +32,8 @@ def cmd_contacts(args) -> int:
         items = QQSource(profile).contacts()
     else:
         from .source import Source
-        items = Source(_profile(args)).contacts()
+        source = Source(_profile(args))
+        items = source.contacts()
     query = (args.query or '').strip()
     if query:
         items = [item for item in items if query in item['label'] or query in item['nickname']]
@@ -39,6 +41,11 @@ def cmd_contacts(args) -> int:
         nickname = f"（昵称 {item['nickname']}）" if item['nickname'] and item['nickname'] != item['label'] else ''
         print(f"{item['label']}{nickname}\t{item['wxid']}")
     print(f'\n共 {len(items)} 个匹配联系人。', file=sys.stderr)
+    if source is not None:
+        missing = source.missing_key_shards()
+        if missing:
+            print(f'警告：{len(missing)} 个消息分库缺少密钥，联系人列表可能不完整：'
+                  f'{"、".join(missing)}', file=sys.stderr)
     return 0
 
 
@@ -100,6 +107,8 @@ def cmd_export(args) -> int:
     redact = privacy.parse_redact(getattr(args, 'redact', ''))
     bundle = state.bundle(args.contact, args.start, args.end,
                           mask=getattr(args, 'mask', False), redact=redact)
+    for warning in bundle.get('warnings') or []:
+        print(f'警告：{warning}', file=sys.stderr)
     payload = {key: value for key, value in bundle.items() if key != 'frame'}
 
     out = Path(args.out).expanduser()

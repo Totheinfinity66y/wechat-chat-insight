@@ -24,6 +24,34 @@ MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=ut
         '.woff2': 'font/woff2'}
 
 
+def _shard_notes(conversation: Conversation, masked: bool) -> tuple[str, list[str]]:
+    """Build the shard coverage note and warnings, hiding names when masked."""
+    missing = list(getattr(conversation, 'missing_shards', None) or [])
+    failed = list(getattr(conversation, 'failed_shards', None) or [])
+    loaded = list(getattr(conversation, 'loaded_shards', None) or [])
+    warnings: list[str] = []
+    if masked:
+        if missing:
+            warnings.append(f'{len(missing)} 个消息分库缺少密钥，未纳入统计。')
+        if failed:
+            warnings.append(f'{len(failed)} 个消息分库密钥失效或无法读取，未纳入统计。')
+        note = privacy.MASK_NOTE
+        if warnings:
+            note += ' ' + ' '.join(warnings)
+        return note, warnings
+    loaded_text = '、'.join(loaded) or '、'.join(conversation.shards) or '演示数据'
+    used_text = '、'.join(conversation.shards) or '无'
+    note = (f'本次读取的消息分库：{loaded_text}（本联系人记录出现在：{used_text}）；'
+            f'另有 {conversation.wal_pages} 个已提交事务页合入。')
+    if missing:
+        warnings.append(f'缺少密钥未读取 {len(missing)} 个分库：{"、".join(missing)}，统计可能不完整。')
+    if failed:
+        warnings.append(f'密钥失效或无法读取 {len(failed)} 个分库：{"、".join(failed)}，统计可能不完整。')
+    if warnings:
+        note += ' ' + ' '.join(warnings) + ' 请重新提取微信密钥后重试。'
+    return note, warnings
+
+
 class State:
     def __init__(self, profile: Profile | None = None, demo: bool = False, source=None):
         self.demo = demo
@@ -92,16 +120,17 @@ class State:
                 '统计仅覆盖本机 QQ 已同步的记录；手机端未同步的消息不计入。',
                 '数据来自本机 QQ NT 加密数据库，已在本进程内解密；密钥与正文不落盘、不出网。',
             ]
+            payload['warnings'] = []
         else:
+            shard_note, warnings = _shard_notes(conversation, mask)
             payload['notes'] = [
                 '所有统计按北京时间自然日；同一条消息只计数一次。',
                 f'已排除 {excluded} 条系统提示或无法归属发送方的记录，它们不进入图表。',
                 '统计仅覆盖本机已同步的记录。若手机端有其他消息未同步，日总量和空档会被低估。',
-                (privacy.MASK_NOTE if mask else
-                 f'本次读取的消息分库：{"、".join(conversation.shards) or "演示数据"}；'
-                 f'另有 {conversation.wal_pages} 个已提交事务页合入。'),
+                shard_note,
                 '正文只在本进程内用于分词与相似度计算，不会写入磁盘或发送到网络。',
             ]
+            payload['warnings'] = warnings
         payload['conclusions'] = {
             'overview': conclusions.overview(payload, keyword),
             'response': conclusions.response(payload),
@@ -189,9 +218,21 @@ class Registry:
 
     def _wechat_setup(self, profile_path: str | None) -> dict:
         if isinstance(self.profile, Profile) and not profile_path:
-            return {'found': True, 'profile': str(self.profile.root.resolve()),
+            info = {'found': True, 'profile': str(self.profile.root.resolve()),
                     'db_dir': str(self.profile.db_dir), 'message': '已使用启动配置', 'checked': []}
-        return discover(profile_path or self.profile)
+        else:
+            info = discover(profile_path or self.profile)
+        if info.get('found') and info.get('profile'):
+            try:
+                profile = load_profile(info['profile'])
+                missing = Source(profile).missing_key_shards()
+            except (OSError, ValueError):
+                missing = []
+            if missing:
+                info['missing_key_shards'] = missing
+                info['message'] = (f'{info.get("message", "")}；{len(missing)} 个消息分库缺少密钥：'
+                                   f'{"、".join(missing)}，请重新提取密钥')
+        return info
 
     def setup(self, profile_path: str | None) -> dict:
         wechat = self._wechat_setup(profile_path)

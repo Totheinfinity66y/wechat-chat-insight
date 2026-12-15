@@ -143,7 +143,9 @@ def _case_state(state, wxid: str, case_id: str, group: str, start, end) -> dict:
         'reply_peer_opportunities': int(peer_row.get('opportunities', 0)),
     }
     display = conversation.remark or conversation.nickname or wxid
-    return {'row': row, 'counters': counters, 'display': display}
+    incomplete = bool(getattr(conversation, 'missing_shards', None)
+                      or getattr(conversation, 'failed_shards', None))
+    return {'row': row, 'counters': counters, 'display': display, 'incomplete': incomplete}
 
 
 def _aggregate(cases: list[dict], a_name: str, b_name: str) -> list[dict]:
@@ -185,8 +187,11 @@ def _csv_bytes(rows: list[dict], fields: list[str]) -> bytes:
     return buffer.getvalue().encode('utf-8-sig')
 
 
-def _readme(a_name: str, b_name: str, include_names: bool, redacted: int) -> str:
+def _readme(a_name: str, b_name: str, include_names: bool, redacted: int,
+            incomplete: bool = False) -> str:
     names = '包含 names.csv（姓名映射，仅保留在你自己手里）。' if include_names else '不包含姓名或 wxid；cases.csv 只有伪名。'
+    incomplete_note = ('- 注意：本次导出时部分联系人的消息分库缺少密钥或无法读取，个别统计可能不完整；请重新提取密钥后重跑。\n'
+                       if incomplete else '')
     return f'''Chat Journal · 分组统计导出
 ==============================
 
@@ -218,7 +223,7 @@ def _readme(a_name: str, b_name: str, include_names: bool, redacted: int) -> str
 - groups.csv 的 pooled_pct 是合并 k/n 的粗比例；逐案的 reply_*_pct 是 Kaplan–Meier 估计，两者可能略有差异，组间比较建议用逐案数据。
 - 每组的 n 很小（例如 < 10）时，不要把“未显著”解读为“没有差异”。
 - 同一联系人只应出现在一组；导出时已阻止 A/B 重叠。
-
+{incomplete_note}
 复算
 ----
 - me_share_pct = me_messages / messages_total × 100
@@ -262,6 +267,7 @@ def build_zip(state, a: list[str], b: list[str], a_name: str, b_name: str,
 
     cases_rows = [case['row'] for case in cases]
     groups_rows = _aggregate(cases, a_label, b_label)
+    incomplete = any(case.get('incomplete') for case in cases)
     summary = {
         'schema_version': 1,
         'generated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
@@ -276,7 +282,9 @@ def build_zip(state, a: list[str], b: list[str], a_name: str, b_name: str,
                     'redacted_count': redacted},
         'formulas': FORMULAS,
         'notes': ['应用内不做显著性检验；请在两组的逐案数据上自行做 Welch t 或 Mann–Whitney。',
-                  '脱敏不等于匿名化，行为组合仍可能被推断。'],
+                  '脱敏不等于匿名化，行为组合仍可能被推断。']
+                 + (['部分联系人的消息分库缺少密钥或无法读取，统计可能不完整；请重新提取密钥后重跑。']
+                    if incomplete else []),
     }
 
     buffer = io.BytesIO()
@@ -285,7 +293,8 @@ def build_zip(state, a: list[str], b: list[str], a_name: str, b_name: str,
         archive.writestr('groups.csv', _csv_bytes(groups_rows, GROUP_COLUMNS))
         archive.writestr('summary.json',
                          json.dumps(summary, ensure_ascii=False, indent=2).encode('utf-8'))
-        archive.writestr('README.txt', _readme(a_label, b_label, include_names, redacted).encode('utf-8'))
+        archive.writestr('README.txt', _readme(a_label, b_label, include_names, redacted,
+                                               incomplete=incomplete).encode('utf-8'))
         if include_names:
             archive.writestr('names.csv', _csv_bytes(
                 [{'case_id': case['row']['case_id'], 'group': case['row']['group'],

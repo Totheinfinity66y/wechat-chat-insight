@@ -37,7 +37,8 @@ def prepare(frame: pd.DataFrame, start=None, end=None) -> pd.DataFrame:
     work['date'] = work.dt.dt.normalize()
     work['hour'] = work.dt.dt.hour
     work['dow'] = work.dt.dt.dayofweek
-    work = work.sort_values(['ts', 'sort', 'local']).reset_index(drop=True)
+    order = ['ts', 'sort', 'local'] + (['shard'] if 'shard' in work.columns else [])
+    work = work.sort_values(order, kind='mergesort').reset_index(drop=True)
     return work
 
 
