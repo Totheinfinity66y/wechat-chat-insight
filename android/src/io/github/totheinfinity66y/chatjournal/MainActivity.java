@@ -19,10 +19,15 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -35,12 +40,14 @@ public final class MainActivity extends Activity {
     private static final int ACCENT = Color.rgb(64, 109, 94);
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final Map<String, Conversation> sources = new HashMap<>();
     private LinearLayout readerPanel, results;
     private TextView status;
-    private Button importButton, demoButton, startButton, endButton, saveButton, viewButton;
+    private Button importButton, wechatButton, qqButton, demoButton, startButton, endButton, saveButton, viewButton;
     private Conversation conversation;
     private Conversation.Summary summary;
     private LocalDate start, end;
+    private String activeSource;
     private String pendingReport, lastSavedReport;
     private boolean busy;
 
@@ -67,11 +74,20 @@ public final class MainActivity extends Activity {
         addText(page, "聊天记录小站", 31, INK, true);
         addText(page, "导入一段聊天记录，看看谁更常开口、谁接话更及时。", 16, MUTED, false);
 
-        LinearLayout source = card(page);
-        addText(source, "选择聊天文件", 18, INK, true);
-        addText(source, "可从系统文件选择器打开电脑端小站导出的 Android 导入文件。", 15, MUTED, false);
-        importButton = button(source, "导入聊天记录", true, this::openFile);
-        demoButton = button(source, "查看演示", false, () -> showConversation(Conversation.demo()));
+        LinearLayout sourceCard = card(page);
+        addText(sourceCard, "数据源", 18, INK, true);
+        addText(sourceCard, "安卓端不直接读取微信 / QQ 数据库：先在电脑端小站选择数据源并「导出 Android 导入文件」，再在手机导入。导入后点选即可在微信、QQ 之间切换。", 15, MUTED, false);
+        LinearLayout sourceRow = column();
+        sourceRow.setOrientation(LinearLayout.HORIZONTAL);
+        wechatButton = sourceButton(sourceRow, () -> selectSource("wechat"));
+        qqButton = sourceButton(sourceRow, () -> selectSource("qq"));
+        demoButton = sourceButton(sourceRow, () -> selectSource("demo"));
+        sourceCard.addView(sourceRow, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout importCard = card(page);
+        addText(importCard, "导入聊天记录", 18, INK, true);
+        addText(importCard, "文件会带上来源（微信 / QQ），按来源保存在应用内，重开应用仍可切换。", 15, MUTED, false);
+        importButton = button(importCard, "导入聊天记录", true, this::openFile);
         status = addText(page, "", 14, MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
 
@@ -91,6 +107,16 @@ public final class MainActivity extends Activity {
             pendingReport = state.getString("pendingReport");
             lastSavedReport = state.getString("lastSavedReport");
         }
+        String remembered = getPreferences(MODE_PRIVATE).getString("activeSource", "");
+        worker.execute(() -> {
+            Map<String, Conversation> loaded = restoreSources();
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                sources.putAll(loaded);
+                paintSources();
+                if (loaded.containsKey(remembered)) showConversation(loaded.get(remembered));
+            });
+        });
         updateControls();
     }
 
@@ -154,13 +180,85 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    private Button sourceButton(LinearLayout row, Runnable action) {
+        Button button = new Button(this);
+        button.setAllCaps(false);
+        button.setMinimumHeight(dp(44));
+        button.setOnClickListener(view -> action.run());
+        LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
+        layout.setMargins(dp(3), dp(2), dp(3), dp(2));
+        row.addView(button, layout);
+        return button;
+    }
+
+    private void paintSources() {
+        paintSource(wechatButton, "wechat", "微信");
+        paintSource(qqButton, "qq", "QQ");
+        paintSource(demoButton, "demo", "演示");
+    }
+
+    private void paintSource(Button button, String key, String label) {
+        if (button == null) return;
+        Conversation value = sources.get(key);
+        String text = label;
+        if (value != null) text = label + " · " + (value.contact.isEmpty() ? "已导入" : value.contact);
+        button.setText(text);
+        boolean selected = key.equals(activeSource);
+        boolean available = value != null || "demo".equals(key);
+        button.setEnabled(!busy);
+        button.setBackgroundTintList(ColorStateList.valueOf(
+            selected ? ACCENT : available ? Color.rgb(232, 239, 232) : Color.rgb(228, 231, 226)));
+        button.setTextColor(selected ? Color.WHITE : available ? ACCENT : MUTED);
+    }
+
+    private void selectSource(String key) {
+        if (busy) return;
+        Conversation value = sources.get(key);
+        if (value == null && "demo".equals(key)) value = Conversation.demo();
+        if (value == null) {
+            String label = Conversation.sourceLabel(key);
+            status.setText("尚未导入" + label + "记录。请先在电脑端小站选择" + label
+                + "，点击「导出 Android 导入文件」，再回到手机导入。");
+            return;
+        }
+        showConversation(value);
+        getPreferences(MODE_PRIVATE).edit().putString("activeSource", key).apply();
+    }
+
+    private File sourceFile(String key) {
+        return new File(getFilesDir(), "source-" + key + ".json");
+    }
+
+    private Map<String, Conversation> restoreSources() {
+        Map<String, Conversation> loaded = new HashMap<>();
+        for (String key : new String[]{"wechat", "qq", "demo"}) {
+            File file = sourceFile(key);
+            if (!file.isFile()) continue;
+            try (FileInputStream input = new FileInputStream(file)) {
+                Conversation value = TimingFile.read(input);
+                if (key.equals(value.source)) loaded.put(key, value);
+            } catch (IOException | IllegalArgumentException ignored) {
+                // A damaged cache is dropped; the original import file can be picked again.
+            }
+        }
+        return loaded;
+    }
+
+    private void persistSource(Conversation value) {
+        try (OutputStream output = new FileOutputStream(sourceFile(value.source))) {
+            TimingFile.write(value, output);
+        } catch (IOException | SecurityException ignored) {
+            // The record still works for this session even if the cache cannot be written.
+        }
+    }
+
     private void updateControls() {
         importButton.setEnabled(!busy);
-        demoButton.setEnabled(!busy);
         startButton.setEnabled(!busy);
         endButton.setEnabled(!busy);
         saveButton.setEnabled(!busy && summary != null && pendingReport == null);
         viewButton.setVisibility(lastSavedReport == null ? View.GONE : View.VISIBLE);
+        paintSources();
     }
 
     private void openFile() {
@@ -182,7 +280,13 @@ public final class MainActivity extends Activity {
         worker.execute(() -> {
             try {
                 Conversation imported = TimingFile.read(getContentResolver().openInputStream(uri));
-                runOnUiThread(() -> { if (!isDestroyed()) showConversation(imported); });
+                persistSource(imported);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    sources.put(imported.source, imported);
+                    getPreferences(MODE_PRIVATE).edit().putString("activeSource", imported.source).apply();
+                    showConversation(imported);
+                });
             } catch (IllegalArgumentException error) {
                 showImportError("导入失败：" + error.getMessage());
             } catch (IOException | IllegalStateException | SecurityException error) {
@@ -202,9 +306,11 @@ public final class MainActivity extends Activity {
 
     private void showConversation(Conversation value) {
         conversation = value;
+        activeSource = value.source;
         start = value.firstDay();
         end = value.lastDay();
         readerPanel.setVisibility(View.VISIBLE);
+        paintSources();
         analyse();
     }
 
@@ -230,7 +336,8 @@ public final class MainActivity extends Activity {
         results.removeAllViews();
         startButton.setText("开始日期 · " + start);
         endButton.setText("结束日期 · " + end);
-        status.setText("正在分析…");
+        String origin = Conversation.sourceLabel(conversation == null ? "wechat" : conversation.source);
+        status.setText("正在分析… · " + origin);
         updateControls();
         Conversation active = conversation;
         LocalDate since = start, until = end;
@@ -241,7 +348,7 @@ public final class MainActivity extends Activity {
                     if (isDestroyed()) return;
                     summary = answer;
                     busy = false;
-                    status.setText("分析完成");
+                    status.setText("分析完成 · " + Conversation.sourceLabel(active.source));
                     renderSummary(answer);
                     updateControls();
                 });

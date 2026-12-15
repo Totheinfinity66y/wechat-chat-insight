@@ -191,8 +191,9 @@ def test_mobile_export_contains_only_timestamp_and_sender(server):
     with urllib.request.urlopen(f'{server}/api/mobile?{query}', timeout=90) as response:
         payload = json.load(response)
         assert response.headers['Content-Disposition'].startswith('attachment;')
-    assert set(payload) == {'format', 'contact', 'messages'}
+    assert set(payload) == {'format', 'contact', 'source', 'messages'}
     assert payload['format'] == 'chat-journal-timing-v1'
+    assert payload['source'] == 'demo'
     rows = payload['messages']
     assert len(rows) > 100
     assert all(isinstance(ts, int) and side in (0, 1) for ts, side in rows)

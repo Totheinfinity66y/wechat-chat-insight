@@ -2,11 +2,14 @@ package io.github.totheinfinity66y.chatjournal;
 
 import android.util.JsonReader;
 import android.util.JsonToken;
+import android.util.JsonWriter;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +22,7 @@ final class TimingFile {
         try (JsonReader reader = new JsonReader(new InputStreamReader(new LimitedInput(source), StandardCharsets.UTF_8))) {
             String format = null;
             String contact = "";
+            String origin = "wechat";
             List<Conversation.Message> messages = new ArrayList<>();
             reader.beginObject();
             while (reader.hasNext()) {
@@ -26,6 +30,9 @@ final class TimingFile {
                 switch (key) {
                     case "format":
                         format = reader.nextString();
+                        break;
+                    case "source":
+                        origin = cleanSource(reader.nextString());
                         break;
                     case "contact":
                         contact = reader.nextString().trim();
@@ -56,8 +63,28 @@ final class TimingFile {
             if (!Conversation.FORMAT.equals(format) || reader.peek() != JsonToken.END_DOCUMENT) {
                 throw new IllegalArgumentException("请选择聊天记录小站导出的 Android 导入文件。");
             }
-            return new Conversation(contact, messages);
+            return new Conversation(contact, messages, origin);
         }
+    }
+
+    /** Persist an imported timing record in the app-private cache, keeping its data source. */
+    static void write(Conversation value, OutputStream target) throws IOException {
+        try (JsonWriter writer = new JsonWriter(new OutputStreamWriter(target, StandardCharsets.UTF_8))) {
+            writer.beginObject();
+            writer.name("format").value(Conversation.FORMAT);
+            writer.name("source").value(value.source);
+            writer.name("contact").value(value.contact);
+            writer.name("messages").beginArray();
+            for (Conversation.Message message : value.messages()) {
+                writer.beginArray().value(message.second).value(message.side).endArray();
+            }
+            writer.endArray();
+            writer.endObject();
+        }
+    }
+
+    private static String cleanSource(String value) {
+        return value != null && value.matches("[a-z0-9_-]{1,24}") ? value : "wechat";
     }
 
     private static long integer(JsonReader reader) throws IOException {

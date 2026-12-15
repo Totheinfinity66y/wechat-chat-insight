@@ -29,15 +29,28 @@ final class Conversation {
     }
 
     final String contact;
+    final String source;
     private final List<Message> messages;
 
     Conversation(String contact, List<Message> messages) {
+        this(contact, messages, "wechat");
+    }
+
+    Conversation(String contact, List<Message> messages, String source) {
         if (messages.isEmpty() || messages.size() > MAX_MESSAGES) {
             throw new IllegalArgumentException("记录为空或超过 25 万条，请检查文件或缩短导出范围。");
         }
         this.contact = contact;
+        this.source = source == null || source.isEmpty() ? "wechat" : source;
         this.messages = new ArrayList<>(messages);
         this.messages.sort(Comparator.comparingLong(message -> message.second));
+    }
+
+    static String sourceLabel(String key) {
+        if ("qq".equals(key)) return "QQ";
+        if ("demo".equals(key)) return "演示";
+        if ("wechat".equals(key)) return "微信";
+        return key;
     }
 
     private static LocalDate date(long second) {
@@ -46,6 +59,8 @@ final class Conversation {
 
     LocalDate firstDay() { return date(messages.get(0).second); }
     LocalDate lastDay() { return date(messages.get(messages.size() - 1).second); }
+
+    List<Message> messages() { return messages; }
 
     Summary summarise(LocalDate start, LocalDate end) {
         if (start.isAfter(end)) throw new IllegalArgumentException("开始日期不能晚于结束日期。");
@@ -95,7 +110,7 @@ final class Conversation {
             peer, date(first.second), date(previous.second), total, days.size(),
             opening, "间隔超过半小时后，我先开口 " + starts[0] + " 次，" + peer + "先开口 " + starts[1] + " 次。",
             reply, "换人接话时，半小时内接上的次数为我 " + timely[0] + "/" + opportunities[0]
-                + "、" + peer + " " + timely[1] + "/" + opportunities[1] + "。");
+                + "、" + peer + " " + timely[1] + "/" + opportunities[1] + "。", source);
     }
 
     static Conversation demo() {
@@ -108,18 +123,20 @@ final class Conversation {
             entries.add(new Message(at + (day % 4 == 0 ? 240 : 2700), 0));
             entries.add(new Message(at + 3000, 1));
         }
-        return new Conversation("演示好友", entries);
+        return new Conversation("演示好友", entries, "demo");
     }
 
     static final class Summary {
         final String contact;
+        final String source;
         final LocalDate start, end;
         final int total, activeDays;
         final String opening, openingBasis, reply, replyBasis;
 
         Summary(String contact, LocalDate start, LocalDate end, int total, int activeDays,
-                String opening, String openingBasis, String reply, String replyBasis) {
+                String opening, String openingBasis, String reply, String replyBasis, String source) {
             this.contact = contact;
+            this.source = source;
             this.start = start;
             this.end = end;
             this.total = total;
@@ -131,7 +148,8 @@ final class Conversation {
         }
 
         String scope() {
-            return contact + " · " + start + " 至 " + end + " · " + total + " 条消息";
+            return contact + " · " + start + " 至 " + end + " · " + total + " 条消息 · "
+                + sourceLabel(source);
         }
 
         String html() {

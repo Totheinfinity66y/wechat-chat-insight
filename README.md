@@ -46,7 +46,7 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 ## 命令行
 
 ```bash
-pip install wechat_chat_insight-0.2.8-py3-none-any.whl
+pip install wechat_chat_insight-0.2.9-py3-none-any.whl
 
 wechat-insight wechat-key                           # 首次：定位微信数据并从运行中的微信提取密钥
 wechat-insight serve --open                          # 网页工具，自动找密钥
@@ -96,11 +96,11 @@ python -m wechat_insight qq-key             # 首次：从运行中的 QQ 提取
 
 ## Android 版本
 
-安装 `ChatJournal-*-android.apk` 后，请先在电脑端小站打开要分析的对话、选好所需日期范围，再点「导出 Android 导入文件」，把生成的 JSON 传到手机，在 Android 小站中点「导入聊天记录」。这个文件包含联系人显示名、消息时间及发送方，不包含聊天正文或密钥。手机端支持重选日期和查看互动结论；也可通过 URL 参数 `?demo=1` 查看内置合成示例（仅练习用）。
+安装 `ChatJournal-*-android.apk` 后，请先在电脑端小站选择要分析的数据源（微信或 QQ）、打开对应对话、选好所需日期范围，再点「导出 Android 导入文件」，把生成的 JSON 传到手机，在 Android 小站中点「导入聊天记录」。文件会带上来源标记（微信 / QQ），手机端按来源分别保存并显示在「数据源」处：导入微信与 QQ 的记录后，点选按钮即可来回切换，重开应用仍保留；未导入的来源点击会说明如何导出。这个文件包含联系人显示名、消息时间、发送方及来源，不包含聊天正文或密钥。手机端支持重选日期和查看互动结论；也可点「演示」查看内置合成示例（仅练习用）。
 
 Android 使用系统文件选择器。受 Android 应用存储隔离限制，微信私有数据库和普通微信备份不能直接作为导入文件。在手机端点「保存报告」并选择位置，即可写入离线 HTML。
 
-如需自行生成导入文件，格式为 `{"format":"chat-journal-timing-v1","contact":"联系人","messages":[[1777597200,0],[1777597380,1]]}`。时间用 Unix 秒，发送方 `0` 表示我，`1` 表示对方。最多 25 万条。
+如需自行生成导入文件，格式为 `{"format":"chat-journal-timing-v1","source":"wechat","contact":"联系人","messages":[[1777597200,0],[1777597380,1]]}`。时间用 Unix 秒，发送方 `0` 表示我，`1` 表示对方；`source` 为 `wechat` 或 `qq`（旧文件缺少该字段时按微信处理）。最多 25 万条。
 
 从源码构建 APK，使用已配置 Android SDK 和 JDK 17 的 Python 3.11+ 环境执行 `python packaging/build_android.py`。默认使用平台 `android-37.0` 和构建工具 `36.0.0`，可分别用 `--platform` 和 `--build-tools` 指定本机已安装版本。生成的 APK 使用本地测试签名，Android 8.0 以上可安装。
 

@@ -54,11 +54,13 @@ def _shard_notes(conversation: Conversation, masked: bool) -> tuple[str, list[st
 
 
 class State:
-    def __init__(self, profile: Profile | None = None, demo: bool = False, source=None):
+    def __init__(self, profile: Profile | None = None, demo: bool = False, source=None,
+                 source_key: str | None = None):
         self.demo = demo
         self.source = source if source is not None else (None if demo else Source(profile or load_profile()))
         self.profile = profile
         self.source_label = getattr(source, 'label', '本机微信数据库')
+        self.source_key = 'demo' if demo else (source_key or 'wechat')
         self.lock = threading.Lock()
         self.cache: dict[tuple, dict] = {}
         self.cloud_cache: dict[tuple, bytes] = {}
@@ -338,7 +340,8 @@ class Registry:
                 state = self._states.get(key)
                 if state is None:
                     state = self._states[key] = State(profile=self.qq_profile,
-                                                      source=qq_source.QQSource(self.qq_profile))
+                                                      source=qq_source.QQSource(self.qq_profile),
+                                                      source_key='qq')
                 return state
 
         profile = self.profile if isinstance(self.profile, Profile) else None
@@ -504,10 +507,14 @@ class Handler(BaseHTTPRequestHandler):
                 if path == '/api/mobile':
                     if len(bundle['frame']) > reader.MAX_MOBILE_MESSAGES:
                         raise SourceError('这段记录超过 Android 导入上限，请缩短分析日期范围。')
-                    payload = {'format': reader.MOBILE_FORMAT, 'contact': label,
+                    source_key = state.source_key
+                    payload = {'format': reader.MOBILE_FORMAT, 'source': source_key,
+                               'contact': label,
                                'messages': reader.timing_rows(bundle['frame'])}
                     body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-                    return self._file(body, f'聊天记录-{name}.json', 'application/json; charset=utf-8')
+                    source_name = {'wechat': '微信', 'qq': 'QQ', 'demo': '演示'}.get(source_key, source_key)
+                    return self._file(body, f'聊天记录-{source_name}-{name}.json',
+                                      'application/json; charset=utf-8')
                 html = state.html(contact, start, end, query.get('sections'), mask=mask, redact=redact)
                 body = html.encode('utf-8')
                 filename = '聊天洞察报告-已脱敏.html' if mask else f'聊天记录报告-{name}.html'
