@@ -130,6 +130,9 @@ public final class QQLocalSource implements LocalChatSource {
 
     private void ensurePlaintext() throws LocalDbException {
         if (plainDb != null && plainDb.exists()) return;
+        if (!QqRoot.available()) {
+            throw new LocalDbException("未获得 Root 权限，无法读取 QQ 数据库。请在 Root 管理器允许本应用授权。");
+        }
         List<String> databases = locateDatabases();
         if (databases.isEmpty()) {
             throw new LocalDbException("未找到 QQ 数据库。请先登录 QQ 并至少打开一次聊天。");
