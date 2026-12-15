@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import sys
 import threading
 from collections import OrderedDict
 from secrets import token_urlsafe
@@ -191,14 +192,16 @@ class Registry:
 
     def __init__(self, demo: bool = False, profile: Profile | str | None = None,
                  qq_profile: qq_source.QQProfile | None = None, qq_error: str | None = None,
-                 preferred: str | None = None):
+                 preferred: str | None = None, qq_options: dict | None = None):
         self.demo = demo
         self.profile = profile
         self.qq_profile = qq_profile
         self.qq_error = qq_error
         self.preferred = preferred
+        self.qq_options = dict(qq_options) if qq_options is not None else None
         self._states: dict[tuple, State] = {}
         self._lock = threading.Lock()
+        self._key_lock = threading.Lock()
         self._reports: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
 
     def prepare_report(self, content: bytes, filename: str) -> str:
@@ -234,7 +237,29 @@ class Registry:
                                    f'{"、".join(missing)}，请重新提取密钥')
         return info
 
+    def _reload_qq(self):
+        """Try to load the QQ profile again (for example after extracting its key)."""
+        if self.demo or self.qq_options is None:
+            return None
+        try:
+            profile = qq_source.load_profile(**self.qq_options)
+        except (SourceError, OSError) as error:
+            self.qq_profile = None
+            self.qq_error = str(error)
+            return None
+        self.qq_profile = profile
+        self.qq_error = None
+        with self._lock:
+            for key in [key for key in self._states if key and key[0] == 'qq']:
+                self._states.pop(key, None)
+        return profile
+
+    def _refresh_qq(self) -> None:
+        if not self.demo and self.qq_profile is None and self.qq_options is not None:
+            self._reload_qq()
+
     def setup(self, profile_path: str | None) -> dict:
+        self._refresh_qq()
         wechat = self._wechat_setup(profile_path)
         qq_found = self.qq_profile is not None
         qq = {'key': 'qq', 'label': 'QQ', 'found': qq_found, 'profile': None,
@@ -253,6 +278,33 @@ class Registry:
             default = 'wechat'
         return {**wechat, 'found': wechat['found'],
                 'default': default, 'sources': sources}
+
+    def extract_qq_key(self) -> dict:
+        if self.demo:
+            raise SourceError('演示模式不使用本机 QQ 数据。')
+        from . import qq_key
+        if not self._key_lock.acquire(blocking=False):
+            raise SourceError('正在提取密钥，请稍候。')
+        try:
+            if self.qq_profile is not None:
+                account = self.qq_profile.account
+            else:
+                options = self.qq_options or {}
+                account = qq_source.locate(db=options.get('db'), uin=options.get('uin'))
+            key = qq_key.extract_key(
+                account.db_path,
+                log=lambda message: print(message, file=sys.stderr, flush=True),
+            )
+            path = qq_key.save_key(key)
+            with self._lock:
+                for state_key in [item for item in self._states if item and item[0] == 'qq']:
+                    self._states.pop(state_key, None)
+            self.qq_profile = qq_source.QQProfile(account=account, key=key)
+            self.qq_error = None
+            return {'found': True, 'profile': None,
+                    'message': f'已从 QQ 提取并保存数据库密钥（{path}），可直接分析 QQ 记录。'}
+        finally:
+            self._key_lock.release()
 
     def extract_wechat_key(self, profile_path: str | None = None,
                            db_dir: str | None = None) -> dict:
@@ -487,6 +539,8 @@ class Handler(BaseHTTPRequestHandler):
             if parsed.path == '/api/wechat-key':
                 return self._json(self.registry.extract_wechat_key(
                     query.get('profile'), query.get('db_dir')))
+            if parsed.path == '/api/qq-key':
+                return self._json(self.registry.extract_qq_key())
             self.send_error(HTTPStatus.NOT_FOUND)
         except SourceError as error:
             self._error(str(error))
@@ -497,7 +551,7 @@ class Handler(BaseHTTPRequestHandler):
         except BrokenPipeError:
             pass
         except Exception as error:
-            self._error(f'提取微信密钥失败：{type(error).__name__}: {error}',
+            self._error(f'提取密钥失败：{type(error).__name__}: {error}',
                         HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
@@ -514,6 +568,7 @@ def serve(profile: Profile | str | None = None, demo: bool = False, host: str = 
 
     class LocalHandler(Handler):
         registry = Registry(demo=demo, profile=profile, qq_profile=qq_profile,
-                            qq_error=qq_error, preferred='qq' if qq else None)
+                            qq_error=qq_error, preferred='qq' if qq else None,
+                            qq_options={'db': qq_db, 'key_file': qq_key_file, 'uin': qq_uin})
 
     return ThreadingHTTPServer((host, port), LocalHandler)

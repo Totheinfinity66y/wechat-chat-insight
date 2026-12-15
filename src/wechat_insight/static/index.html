@@ -11,7 +11,7 @@
   <div class="hero-intro"><div class="hero-copy"><h1>聊天记录小站</h1><p class="lede">选一段对话，先看数据自己讲出的几个具体数字，再逐条核对背后的统计检验。图表放在前面，结论不再只有“是”或“否”。</p><p class="hero-range" id="hero-range"></p></div></div>
   <div class="setup-bar" id="setup-bar">
     <div class="setup-info" role="status"><span class="setup-dot" aria-hidden="true"></span><div><strong id="setup-title">正在查找本机数据…</strong><small id="setup-detail"></small></div></div>
-    <div class="setup-actions"><button type="button" class="plain" id="setup-extract" disabled title="从运行中的电脑版微信只读提取数据库密钥，不修改微信">提取微信密钥</button><button type="button" class="plain" id="setup-rescan" disabled>重新查找</button><button type="button" class="plain" id="setup-manual" disabled>手动指定</button><a class="plain" id="setup-demo" href="/?demo=1">查看演示</a></div>
+    <div class="setup-actions"><button type="button" class="plain" id="setup-extract" disabled title="从运行中的电脑版微信只读提取数据库密钥，不修改微信">提取微信密钥</button><button type="button" class="plain" id="setup-extract-qq" disabled title="从运行中的 QQ 只读提取数据库密钥，不修改 QQ">提取QQ密钥</button><button type="button" class="plain" id="setup-rescan" disabled>重新查找</button><button type="button" class="plain" id="setup-manual" disabled>手动指定</button><a class="plain" id="setup-demo" href="/?demo=1">查看演示</a></div>
     <form class="setup-form" id="setup-form" hidden><label for="profile-path">密钥目录</label><input type="text" id="profile-path" placeholder="包含 config.json 和 all_keys.json 的目录" required><button class="plain" id="setup-apply" type="submit">使用此目录</button></form>
   </div>
   <form class="controls" id="analysis-form">

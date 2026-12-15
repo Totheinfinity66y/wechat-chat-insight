@@ -302,8 +302,9 @@ def load_key(key: str | None = None, key_file: str | Path | None = None,
         if text:
             return text
     raise SourceError(
-        "未找到 QQ 数据库密钥。首次使用请运行 `python -m wechat_insight qq-key` "
-        "（需先登录 QQ）自动提取，或设置环境变量 QQ_INSIGHT_KEY / 用 --qq-key-file 指定密钥文件。"
+        "未找到 QQ 数据库密钥。请登录并保持 QQ 运行，然后在页面顶部点击「提取QQ密钥」；"
+        "也可以运行 `python -m wechat_insight qq-key` 自动提取，或设置环境变量 "
+        "QQ_INSIGHT_KEY / 用 --qq-key-file 指定密钥文件。"
     )
 
 

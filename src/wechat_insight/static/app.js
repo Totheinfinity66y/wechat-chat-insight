@@ -1049,6 +1049,7 @@ function bootLive() {
     run.disabled = checkingSource || !sourceReady || analysing;
     input.disabled = checkingSource || !sourceReady;
     $('setup-extract').disabled = checkingSource || analysing;
+    $('setup-extract-qq').disabled = checkingSource || analysing;
     $('setup-rescan').disabled = checkingSource || analysing;
     $('setup-manual').disabled = checkingSource || analysing;
     $('setup-apply').disabled = checkingSource || analysing;
@@ -1196,7 +1197,7 @@ function bootLive() {
     document.querySelectorAll('#source-switch [data-source]').forEach((button) => {
       const item = sourcesInfo.find((entry) => entry.key === button.dataset.source);
       button.hidden = !item;
-      button.disabled = !item || !item.found || checkingSource || analysing;
+      button.disabled = !item || checkingSource || analysing;
       button.setAttribute('aria-pressed', String(button.dataset.source === source));
       button.title = item ? (item.found ? `${item.label}聊天记录` : (item.message || '不可用')) : '';
     });
@@ -1228,6 +1229,9 @@ function bootLive() {
     $('setup-rescan').hidden = !!info.demo;
     $('setup-extract').hidden = !!info.demo || source !== 'wechat';
     $('setup-extract').textContent = found ? '刷新微信密钥' : '提取微信密钥';
+    const qqInfo = sourcesInfo.find((item) => item.key === 'qq');
+    $('setup-extract-qq').hidden = !!info.demo || !qqInfo || (source !== 'qq' && qqInfo.found);
+    $('setup-extract-qq').textContent = qqInfo && qqInfo.found ? '刷新QQ密钥' : '提取QQ密钥';
     $('setup-manual').hidden = !!info.demo || source !== 'wechat';
     setupForm.hidden = !!info.demo || found || source !== 'wechat';
     paintSourceButtons();
@@ -1236,9 +1240,9 @@ function bootLive() {
   function selectSource(key, { reset = true } = {}) {
     if (!key || key === source) return;
     const current = sourcesInfo.find((item) => item.key === key);
-    if (!current || !current.found) return;
+    if (!current) return;
     source = key;
-    sourceReady = true;
+    sourceReady = !!current.found;
     profile = key === 'wechat' ? (current.profile || null) : null;
     if (reset) {
       input.value = '';
@@ -1270,7 +1274,7 @@ function bootLive() {
         ? info.sources
         : [{ key: 'wechat', label: '微信', found: !!info.found, profile: info.profile || null,
              message: info.message || '' }];
-      const requested = params.get('source') || source;
+      const requested = new URLSearchParams(location.search).get('source') || source;
       let nextSource;
       if (requested && sourcesInfo.some((item) => item.key === requested)) {
         nextSource = requested;
@@ -1310,31 +1314,40 @@ function bootLive() {
     }
   }
 
-  async function extractWechatKey() {
+  async function extractSourceKey(kind) {
+    const isQQ = kind === 'qq';
     if (checkingSource) return;
     checkingSource = true;
     updateControls();
     closeSuggestions();
-    $('setup-title').textContent = '正在从微信提取密钥…';
-    $('setup-detail').textContent = '需要登录并运行电脑版微信；只读扫描进程内存，不修改微信。首次可能需要十几秒。';
+    $('setup-title').textContent = isQQ ? '正在从 QQ 提取密钥…' : '正在从微信提取密钥…';
+    $('setup-detail').textContent = isQQ
+      ? '需要登录并运行 QQ；只读扫描进程内存，不修改 QQ。首次可能需要几十秒。'
+      : '需要登录并运行电脑版微信；只读扫描进程内存，不修改微信。首次可能需要十几秒。';
     try {
-      const query = new URLSearchParams();
-      const typed = profilePath.value.trim().replace(/^"(.*)"$/, '$1');
-      if (typed) query.set('profile', typed);
-      const response = await fetch('/api/wechat-key' + (query.size ? '?' + query : ''), { method: 'POST' });
+      let url = isQQ ? '/api/qq-key' : '/api/wechat-key';
+      if (!isQQ) {
+        const typed = profilePath.value.trim().replace(/^"(.*)"$/, '$1');
+        if (typed) url += '?' + new URLSearchParams({ profile: typed });
+      }
+      const response = await fetch(url, { method: 'POST' });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.error || `本地服务返回错误（${response.status}）。`);
       }
       const result = await response.json();
       checkingSource = false;
-      await setup(result.profile || null, { auto: true });
-      if (source === 'wechat' && setupInfo) {
+      await setup(isQQ ? null : (result.profile || null), { auto: true });
+      if (isQQ && source !== 'qq') {
+        const qqItem = sourcesInfo.find((item) => item.key === 'qq');
+        if (qqItem && qqItem.found) selectSource('qq');
+      }
+      if (source === (isQQ ? 'qq' : 'wechat') && setupInfo) {
         $('setup-detail').textContent = result.message || $('setup-detail').textContent;
-        if (result.profile) profilePath.value = result.profile;
+        if (!isQQ && result.profile) profilePath.value = result.profile;
       }
     } catch (error) {
-      $('setup-title').textContent = '未能提取微信密钥';
+      $('setup-title').textContent = isQQ ? '未能提取QQ密钥' : '未能提取微信密钥';
       $('setup-detail').textContent = error.message;
       $('setup-bar').classList.remove('ok');
       $('setup-bar').classList.add('warn');
@@ -1344,7 +1357,11 @@ function bootLive() {
     }
   }
 
+  function extractWechatKey() { return extractSourceKey('wechat'); }
+  function extractQQKey() { return extractSourceKey('qq'); }
+
   $('setup-extract').addEventListener('click', extractWechatKey);
+  $('setup-extract-qq').addEventListener('click', extractQQKey);
   $('setup-rescan').addEventListener('click', () => setup(null, { auto: true }));
   $('setup-manual').addEventListener('click', () => {
     setupForm.hidden = !setupForm.hidden;

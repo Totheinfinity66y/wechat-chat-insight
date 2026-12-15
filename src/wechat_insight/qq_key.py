@@ -10,14 +10,15 @@ Run once after logging in:  python -m wechat_insight qq-key
 from __future__ import annotations
 
 import ctypes
+import os
 import re
 import time
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import qq_source
 
-_k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_k32 = ctypes.WinDLL("kernel32", use_last_error=True) if os.name == "nt" else None
 _QW, _VM_READ = 0x0400, 0x0010
 _TH32 = 0x00000002
 _COMMIT, _GUARD = 0x1000, 0x100
@@ -150,8 +151,9 @@ def extract_key(db_path: str | Path, *, verify_with: str | Path | None = None,
     candidates = {c for c in candidates if 8 <= len(c) <= 128}
     log(f"共 {len(candidates)} 个候选，开始校验（{time.time() - started:.0f}s）…")
 
-    with ProcessPoolExecutor(max_workers=workers, initializer=_init, initargs=(page1,)) as pool:
-        for result in pool.map(_check, candidates, chunksize=128):
+    _init(page1)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for result in pool.map(_check, candidates):
             if result:
                 return result.decode("latin-1")
     raise qq_source.SourceError("没有在 QQ 进程内存中找到可用密钥（可能未登录或版本不匹配）。")

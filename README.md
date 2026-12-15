@@ -46,7 +46,7 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 ## 命令行
 
 ```bash
-pip install wechat_chat_insight-0.2.7-py3-none-any.whl
+pip install wechat_chat_insight-0.2.8-py3-none-any.whl
 
 wechat-insight wechat-key                           # 首次：定位微信数据并从运行中的微信提取密钥
 wechat-insight serve --open                          # 网页工具，自动找密钥
@@ -74,8 +74,8 @@ python -m wechat_insight qq-key             # 首次：从运行中的 QQ 提取
 ```
 
 - **自动定位**：数据根目录读 `C:\Users\Public\Documents\Tencent\QQ\UserDataInfo.ini` 的 `UserDataSavePath`，账号取 `<QQ号>\nt_qq\nt_db\nt_msg.db`（多账号取历史最多者，可用 `--qq-uin` 指定）。
-- **界面切换**：普通启动（`启动聊天小站.bat` 或 `wechat-insight serve`）后，页面「数据源」处会同时列出微信和 QQ，点一下即可切换；`--qq` 只是把 QQ 设为默认来源。
-- **自动取密钥**：依次查 `QQ_INSIGHT_KEY` 环境变量、`--qq-key-file`、`~/.qq-insight/key.txt`、`~/qq-work/qq_key.txt`；都没有时运行一次 `qq-key`（只读扫描运行中的 QQ 进程内存，不注入、不修改）。
+- **界面切换**：普通启动（`启动聊天小站.bat` 或 `wechat-insight serve`）后，页面「数据源」处会同时列出微信和 QQ，可随时点选热切换，无需重启；`--qq` 只是把 QQ 设为默认来源。未配置密钥的 QQ 也可以点击查看原因，并直接在页面顶部点「提取QQ密钥」。
+- **自动取密钥**：依次查 `QQ_INSIGHT_KEY` 环境变量、`--qq-key-file`、`~/.qq-insight/key.txt`、`~/qq-work/qq_key.txt`；都没有时在页面顶部点「提取QQ密钥」，或运行一次 `qq-key`（只读扫描运行中的 QQ 进程内存，不注入、不修改，密钥只保存到本机 `~/.qq-insight/key.txt`）。
 - **解密**：纯 Python SQLCipher（KDF SHA512/4000、页 HMAC SHA1、reserve 48），在内存中完成，密钥与正文不落盘、不出网。
 - **联系人**：自动按 qq 备注/昵称搜索，选中即分析；`启动聊天小站.bat --qq` 也可直接启动。
 - 目前覆盖 **1:1 私聊**（`c2c_msg_table`）。群聊消息发送者字段齐全，但本工具的 `我 / 对方` 双人模型不适合直接套用到群，需要单独的「我 vs 群友」措辞，暂未并入。
