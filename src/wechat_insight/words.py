@@ -9,7 +9,14 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-import jieba
+import warnings
+
+with warnings.catch_warnings():
+    # jieba 0.42 still ships Python 2-era regexes; Python 3.12+ flags them as
+    # SyntaxWarning while compiling on first launch, which alarms end users.
+    warnings.filterwarnings("ignore", category=SyntaxWarning)
+    import jieba
+
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
 from PIL import Image, ImageDraw, ImageFont

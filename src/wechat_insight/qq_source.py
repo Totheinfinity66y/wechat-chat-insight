@@ -226,13 +226,38 @@ _KEY_ENV = "QQ_INSIGHT_KEY"
 _KEY_FILE_ENV = "QQ_INSIGHT_KEY_FILE"
 
 
-def _windows_root() -> Path | None:
-    parser = configparser.ConfigParser()
+_INI_ENCODINGS = ("utf-8-sig", "gb18030")
+
+
+def _read_ini() -> str | None:
+    """QQ writes this ini in the system ANSI codepage (GBK/GB18030 on zh-CN
+
+    Windows) or in UTF-8, depending on the machine and the path it stores, so
+    never assume one encoding: decode with a fallback chain instead.
+    """
     try:
-        parser.read(_INI, encoding="utf-8")
-    except (OSError, configparser.Error):
+        data = _INI.read_bytes()
+    except OSError:
         return None
-    value = parser.get("UserDataSet", "UserDataSavePath", fallback="").strip()
+    for encoding in _INI_ENCODINGS:
+        try:
+            return data.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    # GB18030 accepts almost every byte; only truly broken files get here.
+    return data.decode("utf-8", errors="replace")
+
+
+def _windows_root() -> Path | None:
+    text = _read_ini()
+    if text is None:
+        return None
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text, source=str(_INI))
+        value = parser.get("UserDataSet", "UserDataSavePath", fallback="").strip()
+    except (configparser.Error, ValueError):
+        return None
     if not value:
         return None
     path = Path(value)

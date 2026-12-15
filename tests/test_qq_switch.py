@@ -132,3 +132,26 @@ def test_setup_reloads_qq_when_key_appears(tmp_path, monkeypatch):
     qq = [item for item in second['sources'] if item['key'] == 'qq'][0]
     assert qq['found'] is True
     assert registry.state('qq', None).source is not None
+
+
+def test_windows_root_reads_gb18030_ini(tmp_path, monkeypatch):
+    data_dir = tmp_path / '腾讯文件' / 'Tencent Files'
+    ini = tmp_path / 'UserDataInfo.ini'
+    ini.write_bytes(f'[UserDataSet]\nUserDataSavePath={data_dir}\n'.encode('gb18030'))
+    monkeypatch.setattr(qq_source, '_INI', ini)
+    assert qq_source._windows_root() == data_dir
+
+
+def test_windows_root_reads_utf8_bom_ini(tmp_path, monkeypatch):
+    data_dir = tmp_path / 'QQ目录'
+    ini = tmp_path / 'UserDataInfo.ini'
+    ini.write_bytes(('\ufeff[UserDataSet]\nUserDataSavePath=' + str(data_dir)).encode('utf-8'))
+    monkeypatch.setattr(qq_source, '_INI', ini)
+    assert qq_source._windows_root() == data_dir / 'Tencent Files'
+
+
+def test_windows_root_survives_unreadable_ini(tmp_path, monkeypatch):
+    ini = tmp_path / 'UserDataInfo.ini'
+    ini.write_bytes(b'\x80\x81\xff not an ini')
+    monkeypatch.setattr(qq_source, '_INI', ini)
+    assert qq_source._windows_root() is None
