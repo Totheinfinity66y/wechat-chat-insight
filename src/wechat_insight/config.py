@@ -58,6 +58,115 @@ def _data_dir(path: Path) -> Path | None:
     return None
 
 
+def _documents_dir() -> Path | None:
+    """Real Windows Documents folder, including OneDrive / localized redirection."""
+    if os.name != 'nt':
+        return None
+    try:
+        import ctypes
+        import uuid
+        from ctypes import wintypes
+
+        class _Guid(ctypes.Structure):
+            _fields_ = [
+                ('Data1', wintypes.DWORD),
+                ('Data2', wintypes.WORD),
+                ('Data3', wintypes.WORD),
+                ('Data4', ctypes.c_ubyte * 8),
+            ]
+
+        guid = _Guid.from_buffer_copy(
+            uuid.UUID('{FDD39AD0-238F-46AF-ADB4-6C85480369C7}').bytes_le
+        )
+        pointer = ctypes.c_void_p()
+        result = ctypes.windll.shell32.SHGetKnownFolderPath(
+            ctypes.byref(guid), 0, None, ctypes.byref(pointer)
+        )
+        if result != 0 or not pointer.value:
+            return None
+        try:
+            return Path(ctypes.wstring_at(pointer.value))
+        finally:
+            ctypes.windll.ole32.CoTaskMemFree(pointer)
+    except Exception:
+        return None
+
+
+def is_wechat_data_dir(path: str | os.PathLike) -> bool:
+    """Whether a path is a WeChat ``db_storage`` folder or its account parent."""
+    target = Path(path).expanduser()
+    if _data_dir(target) is not None:
+        return True
+    if not target.is_dir():
+        return False
+    if (target / 'message').is_dir() or (target / 'contact').is_dir():
+        return True
+    try:
+        return any(target.glob('*.db'))
+    except OSError:
+        return False
+
+
+def wechat_data_dirs(home: Path | None = None) -> list[Path]:
+    """Typical WeChat 4.x ``db_storage`` folders."""
+    explicit_home = home is not None
+    home = Path(home) if explicit_home else Path.home()
+    documents: list[Path] = []
+    if not explicit_home:
+        known = _documents_dir()
+        if known is not None:
+            documents.append(known)
+        for variable in ('OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'):
+            base = os.environ.get(variable)
+            if base:
+                documents.append(Path(base) / 'Documents')
+    documents.append(home / 'Documents')
+    bases: list[Path] = []
+    seen_bases: set[Path] = set()
+    for docs in documents:
+        for base in (docs / 'xwechat_files', docs / 'WeChat Files'):
+            try:
+                key = base.resolve()
+            except OSError:
+                key = base
+            if key not in seen_bases:
+                seen_bases.add(key)
+                bases.append(base)
+    extra = home / 'xwechat_files'
+    try:
+        extra_key = extra.resolve()
+    except OSError:
+        extra_key = extra
+    if extra_key not in seen_bases:
+        bases.append(extra)
+    found: list[Path] = []
+    for base in bases:
+        try:
+            children = sorted(base.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            db = child / 'db_storage'
+            if not db.is_dir():
+                continue
+            try:
+                if (db / 'message').is_dir() or (db / 'contact').is_dir() or any(db.glob('*.db')):
+                    found.append(db)
+            except OSError:
+                continue
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for path in found:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        if resolved not in seen:
+            seen.add(resolved)
+            unique.append(path)
+    return unique
+
+
 def discover(explicit: str | os.PathLike | None = None) -> dict:
     """Find a usable profile without opening any database."""
     checked: list[str] = []
@@ -115,8 +224,11 @@ def discover(explicit: str | os.PathLike | None = None) -> dict:
             if data := _data_dir(child):
                 data_hits.append(data)
 
+    for data in wechat_data_dirs():
+        if data not in data_hits:
+            data_hits.append(data)
     if errors:
         return report(None, note=errors[0])
     if data_hits:
-        return report(None, data_hits[0], '找到了微信数据目录，请指定对应的密钥目录。')
+        return report(None, data_hits[0], '找到了微信数据目录，请点击「提取微信密钥」，或指定密钥目录。')
     return report(None)

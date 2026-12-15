@@ -46,8 +46,9 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 ## 命令行
 
 ```bash
-pip install wechat_chat_insight-0.2.3-py3-none-any.whl
+pip install wechat_chat_insight-0.2.6-py3-none-any.whl
 
+wechat-insight wechat-key                           # 首次：定位微信数据并从运行中的微信提取密钥
 wechat-insight serve --open                          # 网页工具，自动找密钥
 wechat-insight serve --demo --open                   # 合成数据
 wechat-insight contacts -q 一鸿                       # 看哪些人能分析
@@ -57,7 +58,7 @@ wechat-insight export --contact 一鸿 --mask --redact "毕业,宿舍"
 wechat-insight export-group --demo --a demo_peer_1 --b demo_elder_1 --names
 ```
 
-密钥目录不用手填：工具会依次找 `~/.wechat-cli`、桌面、下载、文档；找不到时页面上可以手动指定。
+密钥目录不用手填：工具会依次找 `~/.wechat-cli`、桌面、下载、文档以及 `Documents\xwechat_files\*\db_storage`；找不到密钥时，页面顶部可点击「提取微信密钥」，从已登录并运行的电脑版微信只读提取密钥并写入 `~/.wechat-cli`，也可以手动指定目录。
 
 ## QQ 数据源
 
@@ -88,7 +89,7 @@ python -m wechat_insight qq-key             # 首次：从运行中的 QQ 提取
 ## 局限
 
 - 只统计本机已同步的记录。手机上有、电脑上没同步的消息，会让日总量和空档失真。
-- 微信 4.x 可能把私聊消息存在多个分库（`message_0.db`、`message_1.db`、`message_2.db`……）；工具会自动发现并合并全部编号分库，但每个分库都需要密钥文件里有可用密钥。缺少密钥或密钥失效时会跳过该分库，并在页面、CLI 与报告备注里提示；此时统计只覆盖可读分库，请重新提取密钥后重跑。
+- 微信 4.x 可能把私聊消息存在多个分库（`message_0.db`、`message_1.db`、`message_2.db`……）；工具会自动发现并合并全部编号分库，但每个分库都需要密钥文件里有可用密钥。缺少密钥或密钥失效时会跳过该分库，并在页面、CLI 与报告备注里提示；此时统计只覆盖可读分库，请点击「刷新微信密钥」或运行 `wechat-insight wechat-key` 后重跑。自动提取需要 Windows 上已登录并运行的电脑版微信；若微信版本结构变化导致找不到密钥，仍可手动指定已有的密钥目录。
 - “回消息”只表示对方又发了消息，不代表读到了或回了同一件事。
 - 词频和“说话方式接近程度”会被“最近在聊同一件事”带偏，不能当成感情好坏的证据。
 - 样本只有一段关系、几个月，结论是描述，不是因果。
@@ -105,9 +106,9 @@ Android 使用系统文件选择器。受 Android 应用存储隔离限制，微
 
 ## Windows 便携版 EXE
 
-将 `ChatJournal-*-windows-x64.exe` 发给其他 Windows x64 用户即可使用。双击会启动本地服务并打开默认浏览器。首次启动会把内置运行时解包到当前用户的 `%LOCALAPPDATA%\ChatJournal\runtimes`，需要对该目录有写入权限。
+将 `ChatJournal-*-windows-x64.exe` 发给其他 Windows x64 用户即可使用。双击会启动本地服务并打开默认浏览器。首次启动会把内置运行时解包到当前用户的 `%LOCALAPPDATA%\ChatJournal\runtimes`（启动窗口会显示解包进度），需要对该目录有写入权限。
 
-收到 EXE 后可点击「查看演示」立即试用。使用自己的微信记录时，需提供本人已有的 `config.json`、`all_keys.json` 和对应本机数据库。分发文件只包含程序、运行时与合成演示数据。关闭启动窗口即可停止服务。
+收到 EXE 后可点击「查看演示」立即试用。使用自己的微信记录时，先登录并保持电脑版微信运行，然后在页面顶部点击「提取微信密钥」：工具会自动查找本机微信数据目录（如 `Documents\xwechat_files\*\db_storage`），只读扫描微信进程内存提取各数据库密钥，逐个校验后保存到 `~/.wechat-cli`，页面随即刷新为可用。已有有效的 `config.json`、`all_keys.json` 时也可以直接使用或「手动指定」密钥目录；「手动指定」也可填写微信的 `db_storage` 数据目录（例如 `Documents\xwechat_files\wxid_...\db_storage`）。密钥只保存在本机用户目录，不随分发文件外传。关闭启动窗口即可停止服务。
 
 如需从源码重建，在装有项目依赖和 `packaging` 的完整 Windows x64 Python 3.11+ 环境中运行 `python packaging/build_windows.py`。构建使用 Windows .NET Framework 的 C# 编译器，默认从 Windows 系统目录收集 x64 Microsoft C++ 运行库，也可以用 `--vc-runtime` 指定其目录。构建结果默认输出到 `dist/` 并打印 SHA-256。
 

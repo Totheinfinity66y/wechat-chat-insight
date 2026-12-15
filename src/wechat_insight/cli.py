@@ -158,6 +158,19 @@ def cmd_qq_key(args) -> int:
     return 0
 
 
+def cmd_wechat_key(args) -> int:
+    from .wechat_key import extract_profile
+    summary = extract_profile(
+        db_dir=getattr(args, 'db_dir', None),
+        profile_dir=getattr(args, 'profile', None),
+        log=lambda message: print(message, file=sys.stderr, flush=True),
+    )
+    print(summary['message'])
+    print(f"密钥目录：{summary['profile']}")
+    print(f"数据库目录：{summary['db_dir']}")
+    return 0 if summary.get('verified') else 2
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog='wechat-insight', description='把一段聊天记录变成可核对的行为与用词分析（支持微信与本机 QQ）。')
     parser.add_argument('--profile', help='微信密钥与配置目录，默认 ~/.wechat-cli')
@@ -214,6 +227,11 @@ def main(argv=None) -> int:
     qqkey = sub.add_parser('qq-key', parents=[common], help='从运行中的 QQ 提取数据库密钥（只读进程内存）')
     qqkey.add_argument('--verify-with', help='用于校验的库，默认与 nt_msg.db 同目录的 settings.db')
     qqkey.set_defaults(func=cmd_qq_key)
+
+    wechatkey = sub.add_parser('wechat-key', parents=[common],
+                               help='定位微信数据并从运行中的微信提取数据库密钥（只读进程内存）')
+    wechatkey.add_argument('--db-dir', help='微信 db_storage 目录；默认自动查找或沿用已有配置')
+    wechatkey.set_defaults(func=cmd_wechat_key)
 
     args = parser.parse_args(argv)
     try:

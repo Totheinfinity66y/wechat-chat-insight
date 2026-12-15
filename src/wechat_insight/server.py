@@ -14,8 +14,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
-from . import analysis, conclusions, group, hypothesis, privacy, qq_source, reader, report, sample, words
-from .config import Profile, discover, load_profile
+from . import analysis, conclusions, group, hypothesis, privacy, qq_source, reader, report, sample, wechat_key, words
+from .config import Profile, discover, is_wechat_data_dir, load_profile
 from .source import Conversation, Source, SourceError
 
 STATIC = Path(__file__).with_name('static')
@@ -254,6 +254,22 @@ class Registry:
         return {**wechat, 'found': wechat['found'],
                 'default': default, 'sources': sources}
 
+    def extract_wechat_key(self, profile_path: str | None = None,
+                           db_dir: str | None = None) -> dict:
+        if self.demo:
+            raise SourceError('演示模式不使用本机微信数据。')
+        target = profile_path
+        if not target:
+            if isinstance(self.profile, Profile):
+                target = str(self.profile.root)
+            elif self.profile:
+                target = str(self.profile)
+        if target and not db_dir and is_wechat_data_dir(target):
+            # Manual setup input accepts a WeChat data folder as well as a key profile.
+            db_dir = target
+            target = None
+        return wechat_key.extract_profile(db_dir=db_dir, profile_dir=target)
+
     def state(self, source: str | None, profile_path: str | None, demo: bool = False) -> State:
         if self.demo or demo:
             key = ('demo',)
@@ -460,6 +476,29 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as error:  # keep the server alive, surface the reason
             self._error(f'分析失败：{type(error).__name__}: {error}', HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        query = {key: values[0] for key, values in parse_qs(parsed.query).items()}
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+            if length > 0:
+                self.rfile.read(min(length, 64 * 1024))
+            if parsed.path == '/api/wechat-key':
+                return self._json(self.registry.extract_wechat_key(
+                    query.get('profile'), query.get('db_dir')))
+            self.send_error(HTTPStatus.NOT_FOUND)
+        except SourceError as error:
+            self._error(str(error))
+        except FileNotFoundError as error:
+            self._error(f'找不到密钥或数据目录：{error}')
+        except ValueError as error:
+            self._error(str(error))
+        except BrokenPipeError:
+            pass
+        except Exception as error:
+            self._error(f'提取微信密钥失败：{type(error).__name__}: {error}',
+                        HTTPStatus.INTERNAL_SERVER_ERROR)
 
 
 def serve(profile: Profile | str | None = None, demo: bool = False, host: str = '127.0.0.1',

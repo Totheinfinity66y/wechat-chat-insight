@@ -1048,6 +1048,7 @@ function bootLive() {
   function updateControls() {
     run.disabled = checkingSource || !sourceReady || analysing;
     input.disabled = checkingSource || !sourceReady;
+    $('setup-extract').disabled = checkingSource || analysing;
     $('setup-rescan').disabled = checkingSource || analysing;
     $('setup-manual').disabled = checkingSource || analysing;
     $('setup-apply').disabled = checkingSource || analysing;
@@ -1225,6 +1226,8 @@ function bootLive() {
     $('setup-demo').textContent = previewMode ? '返回本机数据' : '查看演示';
     $('setup-demo').href = previewMode ? '/' : '/?demo=1';
     $('setup-rescan').hidden = !!info.demo;
+    $('setup-extract').hidden = !!info.demo || source !== 'wechat';
+    $('setup-extract').textContent = found ? '刷新微信密钥' : '提取微信密钥';
     $('setup-manual').hidden = !!info.demo || source !== 'wechat';
     setupForm.hidden = !!info.demo || found || source !== 'wechat';
     paintSourceButtons();
@@ -1307,6 +1310,41 @@ function bootLive() {
     }
   }
 
+  async function extractWechatKey() {
+    if (checkingSource) return;
+    checkingSource = true;
+    updateControls();
+    closeSuggestions();
+    $('setup-title').textContent = '正在从微信提取密钥…';
+    $('setup-detail').textContent = '需要登录并运行电脑版微信；只读扫描进程内存，不修改微信。首次可能需要十几秒。';
+    try {
+      const query = new URLSearchParams();
+      const typed = profilePath.value.trim().replace(/^"(.*)"$/, '$1');
+      if (typed) query.set('profile', typed);
+      const response = await fetch('/api/wechat-key' + (query.size ? '?' + query : ''), { method: 'POST' });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || `本地服务返回错误（${response.status}）。`);
+      }
+      const result = await response.json();
+      checkingSource = false;
+      await setup(result.profile || null, { auto: true });
+      if (source === 'wechat' && setupInfo) {
+        $('setup-detail').textContent = result.message || $('setup-detail').textContent;
+        if (result.profile) profilePath.value = result.profile;
+      }
+    } catch (error) {
+      $('setup-title').textContent = '未能提取微信密钥';
+      $('setup-detail').textContent = error.message;
+      $('setup-bar').classList.remove('ok');
+      $('setup-bar').classList.add('warn');
+    } finally {
+      checkingSource = false;
+      updateControls();
+    }
+  }
+
+  $('setup-extract').addEventListener('click', extractWechatKey);
   $('setup-rescan').addEventListener('click', () => setup(null, { auto: true }));
   $('setup-manual').addEventListener('click', () => {
     setupForm.hidden = !setupForm.hidden;

@@ -73,27 +73,147 @@ internal static class WindowsLauncher
             try
             {
                 Console.WriteLine("Unpacking the embedded runtime for this Windows user…");
+                Console.WriteLine("Target: " + installation);
                 payload.Position = 0;
-                using (var zip = new ZipArchive(payload, ZipArchiveMode.Read, true))
-                    zip.ExtractToDirectory(staging);
+                ExtractRuntime(payload, staging);
                 File.WriteAllText(Path.Combine(staging, ".complete"), hash);
-                try
+                if (!TryMove(staging, installation, hash))
                 {
-                    Directory.Move(staging, installation);
-                }
-                catch (IOException)
-                {
-                    // Another instance may have finished unpacking the same payload first.
+                    // Antivirus can briefly hold freshly extracted files and block the
+                    // directory rename; copying the finished tree gets around that.
+                    CopyTree(staging, installation);
                     if (!IsReady(installation, hash))
-                        throw;
+                        throw new IOException("The unpacked runtime could not be installed: " + installation);
                 }
             }
             finally
             {
-                if (Directory.Exists(staging))
-                    Directory.Delete(staging, true);
+                try
+                {
+                    if (Directory.Exists(staging))
+                        Directory.Delete(staging, true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
             return installation;
+        }
+    }
+
+    private static void ExtractRuntime(Stream payload, string staging)
+    {
+        string root = Path.GetFullPath(staging);
+        if (!root.EndsWith(Path.DirectorySeparatorChar.ToString()))
+            root += Path.DirectorySeparatorChar;
+        using (var zip = new ZipArchive(payload, ZipArchiveMode.Read, true))
+        {
+            int total = zip.Entries.Count;
+            int done = 0;
+            long written = 0;
+            byte[] buffer = new byte[81920];
+            DateTime lastReport = DateTime.UtcNow;
+            foreach (ZipArchiveEntry entry in zip.Entries)
+            {
+                string destination = Path.GetFullPath(Path.Combine(staging, entry.FullName));
+                if (!destination.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Invalid runtime archive entry: " + entry.FullName);
+                if (entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\"))
+                {
+                    Directory.CreateDirectory(destination);
+                    done++;
+                    continue;
+                }
+                string parent = Path.GetDirectoryName(destination);
+                if (!String.IsNullOrEmpty(parent))
+                    Directory.CreateDirectory(parent);
+                using (Stream input = entry.Open())
+                using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write,
+                                                   FileShare.None, buffer.Length))
+                {
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        output.Write(buffer, 0, read);
+                        written += read;
+                    }
+                }
+                done++;
+                DateTime now = DateTime.UtcNow;
+                if (done == total || (now - lastReport).TotalMilliseconds >= 700)
+                {
+                    int percent = total == 0 ? 100 : (int)(done * 100L / total);
+                    Console.Write("\rUnpacking runtime: {0}% ({1}/{2} files, {3:0} MB)",
+                                  percent, done, total, written / 1048576.0);
+                    Console.Out.Flush();
+                    lastReport = now;
+                }
+            }
+            Console.WriteLine();
+            Console.Out.Flush();
+        }
+    }
+
+    private static bool TryMove(string staging, string installation, string hash)
+    {
+        for (int attempt = 0; attempt < 6; attempt++)
+        {
+            try
+            {
+                Directory.Move(staging, installation);
+                return true;
+            }
+            catch (IOException)
+            {
+                if (IsReady(installation, hash))
+                    return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                if (IsReady(installation, hash))
+                    return true;
+            }
+            if (attempt < 5)
+                System.Threading.Thread.Sleep(400 * (attempt + 1));
+        }
+        return IsReady(installation, hash);
+    }
+
+    private static void CopyTree(string source, string destination)
+    {
+        string sourceRoot = Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        Directory.CreateDirectory(destination);
+        foreach (string directory in Directory.GetDirectories(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            string relative = directory.Substring(sourceRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            Directory.CreateDirectory(Path.Combine(destination, relative));
+        }
+        foreach (string file in Directory.GetFiles(sourceRoot, "*", SearchOption.AllDirectories))
+        {
+            string relative = file.Substring(sourceRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string target = Path.Combine(destination, relative);
+            string parent = Path.GetDirectoryName(target);
+            if (!String.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+            for (int attempt = 0; attempt < 4; attempt++)
+            {
+                try
+                {
+                    File.Copy(file, target, true);
+                    break;
+                }
+                catch (IOException)
+                {
+                    if (attempt == 3)
+                        throw;
+                    System.Threading.Thread.Sleep(400 * (attempt + 1));
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    if (attempt == 3)
+                        throw;
+                    System.Threading.Thread.Sleep(400 * (attempt + 1));
+                }
+            }
         }
     }
 
