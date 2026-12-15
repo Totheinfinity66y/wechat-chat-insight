@@ -12,7 +12,7 @@
 2. **选人和日期**：页面顶部会显示本机找到的数据源。微信和 QQ 都可用时，在「数据源」处点选切换；再选择联系人、按需填写日期，点「查看记录」。
 3. **保存报告**：点「生成报告」，再选择「保存 HTML」或「打开报告 / 打印」。默认保存数据故事与核心图表，可展开「选择报告内容」增减章节。
 
-点页面上的「查看演示」即可试用合成数据。也可运行 `wechat-insight serve --demo --open`。
+如需先熟悉界面，可运行 `wechat-insight serve --demo --open` 查看合成示例；演示数据只用于练习，不代表真实记录。
 
 Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGHT_PYTHON` 指定的解释器、项目 `.venv`、已激活的 Conda 环境、`analysis` 环境和现有 WorkBuddy Python。所选环境须具备项目的运行依赖。
 
@@ -46,7 +46,7 @@ Windows 启动器直接使用当前目录的源码，依次查找 `WECHAT_INSIGH
 ## 命令行
 
 ```bash
-pip install wechat_chat_insight-0.2.6-py3-none-any.whl
+pip install wechat_chat_insight-0.2.7-py3-none-any.whl
 
 wechat-insight wechat-key                           # 首次：定位微信数据并从运行中的微信提取密钥
 wechat-insight serve --open                          # 网页工具，自动找密钥
@@ -96,7 +96,7 @@ python -m wechat_insight qq-key             # 首次：从运行中的 QQ 提取
 
 ## Android 版本
 
-安装 `ChatJournal-*-android.apk` 后，可以先点「查看演示」。分析自己的对话时，在电脑端小站先分析所需日期范围，再点「导出 Android 导入文件」，把生成的 JSON 传到手机，在 Android 小站中点「导入聊天记录」。这个文件包含联系人显示名、消息时间及发送方，不包含聊天正文或密钥。手机端支持重选日期和查看互动结论。
+安装 `ChatJournal-*-android.apk` 后，请先在电脑端小站打开要分析的对话、选好所需日期范围，再点「导出 Android 导入文件」，把生成的 JSON 传到手机，在 Android 小站中点「导入聊天记录」。这个文件包含联系人显示名、消息时间及发送方，不包含聊天正文或密钥。手机端支持重选日期和查看互动结论；也可通过 URL 参数 `?demo=1` 查看内置合成示例（仅练习用）。
 
 Android 使用系统文件选择器。受 Android 应用存储隔离限制，微信私有数据库和普通微信备份不能直接作为导入文件。在手机端点「保存报告」并选择位置，即可写入离线 HTML。
 
@@ -108,7 +108,7 @@ Android 使用系统文件选择器。受 Android 应用存储隔离限制，微
 
 将 `ChatJournal-*-windows-x64.exe` 发给其他 Windows x64 用户即可使用。双击会启动本地服务并打开默认浏览器。首次启动会把内置运行时解包到当前用户的 `%LOCALAPPDATA%\ChatJournal\runtimes`（启动窗口会显示解包进度），需要对该目录有写入权限。
 
-收到 EXE 后可点击「查看演示」立即试用。使用自己的微信记录时，先登录并保持电脑版微信运行，然后在页面顶部点击「提取微信密钥」：工具会自动查找本机微信数据目录（如 `Documents\xwechat_files\*\db_storage`），只读扫描微信进程内存提取各数据库密钥，逐个校验后保存到 `~/.wechat-cli`，页面随即刷新为可用。已有有效的 `config.json`、`all_keys.json` 时也可以直接使用或「手动指定」密钥目录；「手动指定」也可填写微信的 `db_storage` 数据目录（例如 `Documents\xwechat_files\wxid_...\db_storage`）。密钥只保存在本机用户目录，不随分发文件外传。关闭启动窗口即可停止服务。
+使用自己的微信记录时，先登录并保持电脑版微信运行，双击 EXE 打开页面后，在页面顶部点击「提取微信密钥」：工具会自动查找本机微信数据目录（如 `Documents\xwechat_files\*\db_storage`），只读扫描微信进程内存提取各数据库密钥，逐个校验后保存到 `~/.wechat-cli`，页面随即刷新为可用。已有有效的 `config.json`、`all_keys.json` 时也可以直接使用或「手动指定」密钥目录；「手动指定」也可填写微信的 `db_storage` 数据目录（例如 `Documents\xwechat_files\wxid_...\db_storage`）。密钥只保存在本机用户目录，不随分发文件外传。关闭启动窗口即可停止服务。演示数据不是真实数据的替代品，只作为练习模式保留。
 
 如需从源码重建，在装有项目依赖和 `packaging` 的完整 Windows x64 Python 3.11+ 环境中运行 `python packaging/build_windows.py`。构建使用 Windows .NET Framework 的 C# 编译器，默认从 Windows 系统目录收集 x64 Microsoft C++ 运行库，也可以用 `--vc-runtime` 指定其目录。构建结果默认输出到 `dist/` 并打印 SHA-256。
 

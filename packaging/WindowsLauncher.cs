@@ -90,14 +90,23 @@ internal static class WindowsLauncher
             {
                 try
                 {
-                    if (Directory.Exists(staging))
-                        Directory.Delete(staging, true);
+                    if (Directory.Exists(Extended(staging)))
+                        Directory.Delete(Extended(staging), true);
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
             return installation;
         }
+    }
+
+    private static string Extended(string path)
+    {
+        if (path.StartsWith(@"\\?\"))
+            return path;
+        if (path.StartsWith(@"\\"))
+            return @"\\?\UNC\" + path.Substring(2);
+        return @"\\?\" + path;
     }
 
     private static void ExtractRuntime(Stream payload, string staging)
@@ -119,15 +128,15 @@ internal static class WindowsLauncher
                     throw new IOException("Invalid runtime archive entry: " + entry.FullName);
                 if (entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\"))
                 {
-                    Directory.CreateDirectory(destination);
+                    Directory.CreateDirectory(Extended(destination));
                     done++;
                     continue;
                 }
                 string parent = Path.GetDirectoryName(destination);
                 if (!String.IsNullOrEmpty(parent))
-                    Directory.CreateDirectory(parent);
+                    Directory.CreateDirectory(Extended(parent));
                 using (Stream input = entry.Open())
-                using (var output = new FileStream(destination, FileMode.Create, FileAccess.Write,
+                using (var output = new FileStream(Extended(destination), FileMode.Create, FileAccess.Write,
                                                    FileShare.None, buffer.Length))
                 {
                     int read;
@@ -159,7 +168,7 @@ internal static class WindowsLauncher
         {
             try
             {
-                Directory.Move(staging, installation);
+                Directory.Move(Extended(staging), Extended(installation));
                 return true;
             }
             catch (IOException)
@@ -180,25 +189,15 @@ internal static class WindowsLauncher
 
     private static void CopyTree(string source, string destination)
     {
-        string sourceRoot = Path.GetFullPath(source).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        Directory.CreateDirectory(destination);
-        foreach (string directory in Directory.GetDirectories(sourceRoot, "*", SearchOption.AllDirectories))
+        Directory.CreateDirectory(Extended(destination));
+        foreach (string file in Directory.GetFiles(Extended(source)))
         {
-            string relative = directory.Substring(sourceRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            Directory.CreateDirectory(Path.Combine(destination, relative));
-        }
-        foreach (string file in Directory.GetFiles(sourceRoot, "*", SearchOption.AllDirectories))
-        {
-            string relative = file.Substring(sourceRoot.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            string target = Path.Combine(destination, relative);
-            string parent = Path.GetDirectoryName(target);
-            if (!String.IsNullOrEmpty(parent))
-                Directory.CreateDirectory(parent);
+            string target = Path.Combine(destination, Path.GetFileName(file));
             for (int attempt = 0; attempt < 4; attempt++)
             {
                 try
                 {
-                    File.Copy(file, target, true);
+                    File.Copy(Extended(file), Extended(target), true);
                     break;
                 }
                 catch (IOException)
@@ -215,13 +214,19 @@ internal static class WindowsLauncher
                 }
             }
         }
+        foreach (string directory in Directory.GetDirectories(Extended(source)))
+        {
+            CopyTree(Path.Combine(source, Path.GetFileName(directory)),
+                     Path.Combine(destination, Path.GetFileName(directory)));
+        }
     }
 
     private static bool IsReady(string installation, string hash)
     {
         string marker = Path.Combine(installation, ".complete");
-        return File.Exists(marker) && File.ReadAllText(marker) == hash
-            && File.Exists(Path.Combine(installation, "runtime", "python.exe"));
+        return File.Exists(Extended(marker))
+            && File.ReadAllText(Extended(marker)) == hash
+            && File.Exists(Extended(Path.Combine(installation, "runtime", "python.exe")));
     }
 
     private static string QuoteArgument(string value)
