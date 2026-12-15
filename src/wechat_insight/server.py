@@ -15,7 +15,8 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import pandas as pd
 
-from . import analysis, conclusions, group, hypothesis, privacy, qq_source, reader, report, sample, wechat_key, words
+from . import (analysis, conclusions, diagnostics, discovery, group, hypothesis, log,
+               privacy, qq_source, reader, report, sample, wechat_key, words)
 from .config import Profile, discover, is_wechat_data_dir, load_profile
 from .source import Conversation, Source, SourceError
 
@@ -205,6 +206,8 @@ class Registry:
         self._lock = threading.Lock()
         self._key_lock = threading.Lock()
         self._reports: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+        self._qq_report = None
+        self._qq_report_at = 0.0
 
     def prepare_report(self, content: bytes, filename: str) -> str:
         token = token_urlsafe(24)
@@ -221,10 +224,25 @@ class Registry:
                 self._reports.move_to_end(token)
             return asset
 
+    def _qq_discovery(self, force: bool = False):
+        """Cached QQ discovery report (one bounded scan per setup burst)."""
+        import time
+        now = time.monotonic()
+        if not force and self._qq_report is not None and now - self._qq_report_at < 10:
+            return self._qq_report
+        try:
+            self._qq_report = discovery.discover_qq()
+        except Exception as error:  # discovery must never break /api/setup
+            self._qq_report = discovery.DiscoveryReport(kind='qq')
+            self._qq_report.errors.append(f'{type(error).__name__}: {error}')
+        self._qq_report_at = now
+        return self._qq_report
+
     def _wechat_setup(self, profile_path: str | None) -> dict:
         if isinstance(self.profile, Profile) and not profile_path:
             info = {'found': True, 'profile': str(self.profile.root.resolve()),
-                    'db_dir': str(self.profile.db_dir), 'message': '已使用启动配置', 'checked': []}
+                    'db_dir': str(self.profile.db_dir), 'message': '已使用启动配置',
+                    'checked': [], 'candidates': [], 'state': 'ok', 'hints': []}
         else:
             info = discover(profile_path or self.profile)
         if info.get('found') and info.get('profile'):
@@ -237,6 +255,9 @@ class Registry:
                 info['missing_key_shards'] = missing
                 info['message'] = (f'{info.get("message", "")}；{len(missing)} 个消息分库缺少密钥：'
                                    f'{"、".join(missing)}，请重新提取密钥')
+        log.info('discovery wechat: state=%s found=%s data=%s candidates=%d',
+                 info.get('state'), info.get('found'), info.get('data_dir'),
+                 len(info.get('candidates') or []))
         return info
 
     def _reload_qq(self):
@@ -260,24 +281,50 @@ class Registry:
         if not self.demo and self.qq_profile is None and self.qq_options is not None:
             self._reload_qq()
 
+    def _qq_setup(self) -> dict:
+        qq_found = self.qq_profile is not None
+        qq_report = self._qq_discovery()
+        candidates = [item.to_dict() for item in qq_report.ranked(('qq',))]
+        best = qq_report.best(('qq',))
+        message = None
+        state = 'ok' if qq_found else 'error'
+        if qq_found:
+            message = f'已找到 QQ 数据库：{self.qq_profile.db_path.parent}'
+        else:
+            error = self.qq_error or '未找到本机 QQ 数据'
+            if '权限' in error:
+                state = 'permission'
+            elif '密钥' in error and best is not None:
+                state = 'no_key'
+                message = (f'已找到 QQ 数据目录：{best.path}，'
+                           '请保持 QQ 运行并点击「提取QQ密钥」。')
+            elif best is None:
+                state = 'no_data'
+                detail = qq_report.summary()
+                message = '没有找到本机 QQ 数据。' + (f'已检查：{detail}。' if detail else '')
+            else:
+                state = 'no_key'
+                message = error
+        return {'key': 'qq', 'label': 'QQ', 'found': qq_found, 'profile': None,
+                'db_dir': (str(self.qq_profile.db_path.parent) if qq_found
+                           else (str(best.path) if best else None)),
+                'data_dir': str(self.qq_profile.db_path) if qq_found else None,
+                'message': message, 'state': state,
+                'checked': qq_report.checked, 'candidates': candidates,
+                'hints': qq_report.hints}
+
     def setup(self, profile_path: str | None) -> dict:
         self._refresh_qq()
         wechat = self._wechat_setup(profile_path)
-        qq_found = self.qq_profile is not None
-        qq = {'key': 'qq', 'label': 'QQ', 'found': qq_found, 'profile': None,
-              'db_dir': str(self.qq_profile.db_path.parent) if qq_found else None,
-              'data_dir': str(self.qq_profile.db_path) if qq_found else None,
-              'message': (f'已找到 QQ 数据库：{self.qq_profile.db_path.parent}' if qq_found
-                          else (self.qq_error or '未找到本机 QQ 数据')), 'checked': []}
+        qq = self._qq_setup()
         sources = [{'key': 'wechat', 'label': '微信', **wechat}, qq]
         if self.preferred in ('wechat', 'qq'):
             default = self.preferred
-        elif wechat['found']:
-            default = 'wechat'
-        elif qq_found:
-            default = 'qq'
         else:
-            default = 'wechat'
+            ready = [item['key'] for item in sources if item.get('found')]
+            default = ready[0] if ready else 'wechat'
+        log.info('discovery setup: wechat=%s qq=%s default=%s',
+                 wechat.get('state'), qq.get('state'), default)
         return {**wechat, 'found': wechat['found'],
                 'default': default, 'sources': sources}
 
@@ -303,6 +350,7 @@ class Registry:
                     self._states.pop(state_key, None)
             self.qq_profile = qq_source.QQProfile(account=account, key=key)
             self.qq_error = None
+            self._qq_report = None
             return {'found': True, 'profile': None,
                     'message': f'已从 QQ 提取并保存数据库密钥（{path}），可直接分析 QQ 记录。'}
         finally:
@@ -425,6 +473,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({'found': True, 'demo': True, 'demo_only': self.registry.demo,
                                        'profile': None, 'message': '演示模式：使用内置合成数据', 'checked': []})
                 return self._json(self.registry.setup(profile))
+            if path == '/api/diagnostics':
+                profile_dir = None
+                if isinstance(self.registry.profile, Profile):
+                    profile_dir = self.registry.profile.root
+                elif isinstance(self.registry.profile, (str, Path)):
+                    profile_dir = Path(self.registry.profile)
+                payload = diagnostics.collect_diagnostics(profile=profile_dir)
+                if query.get('download') == '1':
+                    body = json.dumps(payload, ensure_ascii=False, indent=2, default=str).encode('utf-8')
+                    return self._file(body, diagnostics.bundle_name(),
+                                      'application/json; charset=utf-8')
+                return self._json(payload)
             if path == '/api/contacts':
                 state = self.registry.state(source, profile, demo)
                 try:
@@ -526,14 +586,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(path.lstrip('/'))
             self.send_error(HTTPStatus.NOT_FOUND)
         except SourceError as error:
+            log.warning('api error %s: %s', path, error)
             self._error(str(error))
         except FileNotFoundError as error:
+            log.warning('api missing path %s: %s', path, error)
             self._error(f'找不到密钥或数据目录：{error}')
         except ValueError as error:
+            log.warning('api bad request %s: %s', path, error)
             self._error(str(error))
         except BrokenPipeError:
             pass
         except Exception as error:  # keep the server alive, surface the reason
+            log.exception('api failure %s', path)
             self._error(f'分析失败：{type(error).__name__}: {error}', HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def do_POST(self):
@@ -550,14 +614,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(self.registry.extract_qq_key())
             self.send_error(HTTPStatus.NOT_FOUND)
         except SourceError as error:
+            log.warning('api error %s: %s', parsed.path, error)
             self._error(str(error))
         except FileNotFoundError as error:
+            log.warning('api missing path %s: %s', parsed.path, error)
             self._error(f'找不到密钥或数据目录：{error}')
         except ValueError as error:
+            log.warning('api bad request %s: %s', parsed.path, error)
             self._error(str(error))
         except BrokenPipeError:
             pass
         except Exception as error:
+            log.exception('api failure %s', parsed.path)
             self._error(f'提取密钥失败：{type(error).__name__}: {error}',
                         HTTPStatus.INTERNAL_SERVER_ERROR)
 
@@ -566,12 +634,17 @@ def serve(profile: Profile | str | None = None, demo: bool = False, host: str = 
           port: int = 8770, *, qq: bool = False, qq_db: str | None = None,
           qq_key_file: str | None = None, qq_uin: str | None = None,
           qq_profile: qq_source.QQProfile | None = None) -> ThreadingHTTPServer:
+    from . import __version__
+    log.configure_logging()
+    log.info('server start version=%s demo=%s host=%s port=%s',
+             __version__, demo, host, port)
     qq_error = None
     if qq_profile is None and not demo:
         try:
             qq_profile = qq_source.load_profile(db=qq_db, key_file=qq_key_file, uin=qq_uin)
         except (SourceError, OSError) as error:
             qq_error = str(error)
+            log.warning('QQ source unavailable: %s', qq_error)
 
     class LocalHandler(Handler):
         registry = Registry(demo=demo, profile=profile, qq_profile=qq_profile,

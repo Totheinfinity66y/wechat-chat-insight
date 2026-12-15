@@ -102,11 +102,11 @@ def collect_db_files(db_dir: Path) -> list[dict]:
     return items
 
 
-def weixin_pids() -> list[tuple[int, int]]:
-    """Return running Weixin.exe process IDs ordered by memory size (largest first)."""
+def _tasklist(image: str) -> list[tuple[int, int]]:
+    """Running processes for one image name, ordered by memory size."""
     try:
         result = subprocess.run(
-            ['tasklist', '/FI', 'IMAGENAME eq Weixin.exe', '/FO', 'CSV', '/NH'],
+            ['tasklist', '/FI', f'IMAGENAME eq {image}', '/FO', 'CSV', '/NH'],
             capture_output=True, text=True,
             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
         )
@@ -128,6 +128,26 @@ def weixin_pids() -> list[tuple[int, int]]:
         pids.append((pid, int(digits or 0)))
     pids.sort(key=lambda item: item[1], reverse=True)
     return pids
+
+
+def weixin_pids() -> list[tuple[int, int]]:
+    """Running WeChat 4.x (``Weixin.exe``) process IDs, largest first."""
+    return _tasklist('Weixin.exe')
+
+
+def wechat3_pids() -> list[tuple[int, int]]:
+    """Running WeChat 3.x (``WeChat.exe``) process IDs, largest first."""
+    return _tasklist('WeChat.exe')
+
+
+def process_snapshot() -> list[dict]:
+    """Both 4.x and 3.x processes, for discovery and the diagnostics bundle."""
+    rows = []
+    for name, getter in (('Weixin.exe', weixin_pids), ('WeChat.exe', wechat3_pids)):
+        for pid, memory in getter():
+            rows.append({'name': name, 'pid': pid,
+                         'memory_mb': round(memory / 1024) if memory else None})
+    return rows
 
 
 def _read_mem(k32, handle, address: int, size: int) -> bytes | None:
@@ -224,6 +244,10 @@ def scan_runtime(db_files: list[dict], target_salts: set[str], log=None) -> dict
     if not remaining:
         return matched
     if not pids:
+        if wechat3_pids():
+            raise SourceError(
+                '检测到微信 3.x（WeChat.exe）正在运行；当前只支持微信 4.x 自动解密。'
+                '请升级到微信 4.x，或用「手动指定」填写 4.x 的 db_storage 目录。')
         raise SourceError('没有发现运行中的微信（Weixin.exe）。请先登录电脑版微信，并保持微信运行后再试。')
     started = time.time()
     k32 = _kernel32()
@@ -233,12 +257,18 @@ def scan_runtime(db_files: list[dict], target_salts: set[str], log=None) -> dict
 
     handles = []
     region_map = {}
+    denied = 0
     for pid, _memory in pids:
         handle = k32.OpenProcess(0x0010 | 0x0400, False, pid)
         if not handle:
+            denied += 1
             continue
         handles.append((pid, handle))
         region_map[pid] = _enum_regions(k32, handle)
+    if not handles:
+        raise SourceError(
+            f'无法读取微信进程内存（权限不足，{denied} 个进程全部拒绝访问）。'
+            '请用与微信相同的权限运行本程序，例如都普通启动或都以管理员身份启动。')
 
     try:
         needle_addrs: set[int] = set()
@@ -330,19 +360,31 @@ def _configured_db_dir(profile_dir: Path) -> Path | None:
     value = data.get('db_dir') if isinstance(data, dict) else None
     if not isinstance(value, str) or not value.strip():
         return None
-    path = Path(value).expanduser()
+    path = Path(os.path.expandvars(value)).expanduser()
     return path if path.is_dir() else None
 
 
 def _resolve_db_dir(db_dir, profile_dir: Path) -> Path | None:
+    """Pick a data directory, revalidating every remembered path first."""
+    from . import discovery
     if db_dir:
         path = Path(db_dir).expanduser()
-        return path if path.is_dir() else None
+        if path.is_dir():
+            # Accept db_storage, an account folder, or an xwechat_files root.
+            resolved = [item for item in discovery.probe_wechat(path, 'explicit', '手动指定')
+                        if item.usable]
+            if resolved:
+                return sorted(resolved, key=lambda item: item.sort_key())[0].path
+        return None
     configured = _configured_db_dir(profile_dir)
     if configured is not None and collect_db_files(configured):
         return configured
+    report = discovery.discover_wechat()
+    best = report.best(('wechat4',))
+    if best is not None:
+        return best.path
     for candidate in wechat_data_dirs():
-        if candidate.is_dir():
+        if collect_db_files(candidate):
             return candidate
     return None
 
@@ -356,7 +398,19 @@ def extract_profile(db_dir=None, profile_dir=None, log=None) -> dict:
     profile = Path(profile_dir).expanduser() if profile_dir else _default_profile_root()
     resolved_dir = _resolve_db_dir(db_dir, profile)
     if resolved_dir is None:
-        raise SourceError('没有找到微信数据目录。请先登录电脑版微信并同步消息，再重试。')
+        from . import discovery
+        report = discovery.discover_wechat(explicit=db_dir)
+        three_x = report.best(('wechat3',))
+        if three_x is not None:
+            raise SourceError(
+                f'检测到微信 3.x 数据（{three_x.path}）；当前只支持微信 4.x 自动解密。'
+                '请升级到微信 4.x，或用「手动指定」填写 4.x 的 db_storage 目录。')
+        detail = report.summary()
+        message = '没有找到微信数据目录。'
+        if detail:
+            message += f'已检查：{detail}。'
+        message += '请先登录电脑版微信并同步消息，再重试；也可以点「手动指定」填写 db_storage 目录。'
+        raise SourceError(message)
     db_files = collect_db_files(resolved_dir)
     if not db_files:
         raise SourceError(f'目录里没有找到微信数据库：{resolved_dir}')

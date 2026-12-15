@@ -1052,6 +1052,7 @@ function bootLive() {
     $('setup-extract-qq').disabled = checkingSource || analysing;
     $('setup-rescan').disabled = checkingSource || analysing;
     $('setup-manual').disabled = checkingSource || analysing;
+    $('setup-diagnose').disabled = checkingSource || analysing;
     $('setup-apply').disabled = checkingSource || analysing;
     paintSourceButtons();
   }
@@ -1212,6 +1213,13 @@ function bootLive() {
     } catch (error) { /* ignore in restricted contexts */ }
   }
 
+  function checkedReasons(current, info) {
+    const checked = (current && Array.isArray(current.checked) && current.checked.length)
+      ? current.checked
+      : ((info && Array.isArray(info.checked)) ? info.checked : []);
+    return checked.filter((item) => item && !item.ok && item.reason);
+  }
+
   function paintSetup() {
     const info = setupInfo || {};
     const current = currentSourceInfo();
@@ -1221,12 +1229,25 @@ function bootLive() {
     $('setup-bar').classList.toggle('warn', !found);
     $('setup-title').textContent = info.demo ? '正在使用演示数据'
       : found ? `已配置数据源：${label}` : `无法使用${label}`;
-    $('setup-detail').textContent = info.demo ? '演示使用内置的合成对话。'
+    let detail = info.demo ? '演示使用内置的合成对话。'
       : (current ? current.message : (info.profile || info.message || ''));
+    const failures = found ? [] : checkedReasons(current, info);
+    if (failures.length) {
+      const shown = failures.slice(0, 3)
+        .map((item) => `${item.path}（${item.reason}）`).join('；');
+      detail += ` 已检查 ${failures.length} 处：${shown}`
+        + (failures.length > 3 ? '……（完整列表可导出诊断）' : '');
+      $('setup-detail').title = failures
+        .map((item) => `${item.path}（${item.source}）：${item.reason}`).join('\n');
+    } else {
+      $('setup-detail').removeAttribute('title');
+    }
+    $('setup-detail').textContent = detail;
     $('setup-demo').hidden = info.demo_only === true;
     $('setup-demo').textContent = previewMode ? '返回本机数据' : '查看演示';
     $('setup-demo').href = previewMode ? '/' : '/?demo=1';
     $('setup-rescan').hidden = !!info.demo;
+    $('setup-diagnose').hidden = !!info.demo;
     $('setup-extract').hidden = !!info.demo || source !== 'wechat';
     $('setup-extract').textContent = found ? '刷新微信密钥' : '提取微信密钥';
     const qqInfo = sourcesInfo.find((item) => item.key === 'qq');
@@ -1363,6 +1384,11 @@ function bootLive() {
   $('setup-extract').addEventListener('click', extractWechatKey);
   $('setup-extract-qq').addEventListener('click', extractQQKey);
   $('setup-rescan').addEventListener('click', () => setup(null, { auto: true }));
+  $('setup-diagnose').addEventListener('click', () => {
+    const url = new URL('/api/diagnostics', location.origin);
+    url.searchParams.set('download', '1');
+    location.assign(url.toString());
+  });
   $('setup-manual').addEventListener('click', () => {
     setupForm.hidden = !setupForm.hidden;
     if (!setupForm.hidden) profilePath.focus();

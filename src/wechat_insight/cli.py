@@ -10,7 +10,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import group, privacy, report, sample
+from . import group, log, privacy, report, sample
 from .config import load_profile
 from .server import State, serve
 from .source import SourceError
@@ -68,7 +68,7 @@ def cmd_serve(args) -> int:
     url = f'http://{args.host}:{port}/' + (f'?{urlencode(params)}' if params else '')
     print(f'服务已启动：{url}', flush=True)
     print('按 Ctrl+C 结束。数据只在本机读取。', flush=True)
-    if args.open:
+    if args.open and not getattr(args, 'no_open', False):
         def open_page():
             if not webbrowser.open(url):
                 print(f'请在浏览器中打开 {url}', flush=True)
@@ -171,7 +171,26 @@ def cmd_wechat_key(args) -> int:
     return 0 if summary.get('verified') else 2
 
 
+def cmd_diagnose(args) -> int:
+    """Print a redacted diagnostics bundle as JSON (and optionally save it)."""
+    from . import diagnostics
+    payload = diagnostics.collect_diagnostics()
+    text = json.dumps(payload, ensure_ascii=False, indent=2, default=str)
+    out = getattr(args, 'out', None)
+    if out:
+        target = Path(out).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding='utf-8')
+        print(f'诊断包已保存：{target}', file=sys.stderr)
+    for line in diagnostics.summary_lines(payload):
+        print(line, file=sys.stderr)
+    sys.stdout.write(text + '\n')
+    sys.stdout.flush()
+    return 0
+
+
 def main(argv=None) -> int:
+    log.configure_logging()
     parser = argparse.ArgumentParser(prog='wechat-insight', description='把一段聊天记录变成可核对的行为与用词分析（支持微信与本机 QQ）。')
     parser.add_argument('--profile', help='微信密钥与配置目录，默认 ~/.wechat-cli')
     parser.add_argument('--demo', action='store_true', help='使用内置合成数据，不读取任何真实记录')
@@ -199,6 +218,7 @@ def main(argv=None) -> int:
     server.add_argument('--start', help='自动分析时的开始日期，如 2026-10-01')
     server.add_argument('--end', help='自动分析时的结束日期，如 2026-12-03')
     server.add_argument('--open', action='store_true', help='启动后自动打开浏览器')
+    server.add_argument('--no-open', action='store_true', help='即使带了 --open 也不打开浏览器（冒烟测试用）')
     server.set_defaults(func=cmd_serve)
 
     export = sub.add_parser('export', parents=[common], help='导出自包含的离线 HTML 报告')
@@ -232,6 +252,11 @@ def main(argv=None) -> int:
                                help='定位微信数据并从运行中的微信提取数据库密钥（只读进程内存）')
     wechatkey.add_argument('--db-dir', help='微信 db_storage 目录；默认自动查找或沿用已有配置')
     wechatkey.set_defaults(func=cmd_wechat_key)
+
+    diagnose = sub.add_parser('diagnose', parents=[common],
+                              help='输出脱敏诊断包（路径、计数、进程；不含密钥与正文）')
+    diagnose.add_argument('--out', help='把诊断包写到此文件；默认只打印到标准输出')
+    diagnose.set_defaults(func=cmd_diagnose)
 
     args = parser.parse_args(argv)
     try:

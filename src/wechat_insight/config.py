@@ -108,79 +108,77 @@ def is_wechat_data_dir(path: str | os.PathLike) -> bool:
 
 
 def wechat_data_dirs(home: Path | None = None) -> list[Path]:
-    """Typical WeChat 4.x ``db_storage`` folders."""
-    explicit_home = home is not None
-    home = Path(home) if explicit_home else Path.home()
-    documents: list[Path] = []
-    if not explicit_home:
-        known = _documents_dir()
-        if known is not None:
-            documents.append(known)
-        for variable in ('OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'):
-            base = os.environ.get(variable)
-            if base:
-                documents.append(Path(base) / 'Documents')
-    documents.append(home / 'Documents')
-    bases: list[Path] = []
-    seen_bases: set[Path] = set()
-    for docs in documents:
-        for base in (docs / 'xwechat_files', docs / 'WeChat Files'):
-            try:
-                key = base.resolve()
-            except OSError:
-                key = base
-            if key not in seen_bases:
-                seen_bases.add(key)
-                bases.append(base)
-    extra = home / 'xwechat_files'
-    try:
-        extra_key = extra.resolve()
-    except OSError:
-        extra_key = extra
-    if extra_key not in seen_bases:
-        bases.append(extra)
+    """Ranked WeChat 4.x ``db_storage`` folders (multiple accounts included)."""
+    from . import discovery
+    report = discovery.discover_wechat(home=home)
     found: list[Path] = []
-    for base in bases:
-        try:
-            children = sorted(base.iterdir())
-        except OSError:
+    seen: set[str] = set()
+    for candidate in report.ranked(('wechat4',)):
+        if not candidate.usable:
             continue
-        for child in children:
-            db = child / 'db_storage'
-            if not db.is_dir():
-                continue
-            try:
-                if (db / 'message').is_dir() or (db / 'contact').is_dir() or any(db.glob('*.db')):
-                    found.append(db)
-            except OSError:
-                continue
-    seen: set[Path] = set()
-    unique: list[Path] = []
-    for path in found:
         try:
-            resolved = path.resolve()
+            key = str(candidate.path.resolve()).casefold()
         except OSError:
-            resolved = path
-        if resolved not in seen:
-            seen.add(resolved)
-            unique.append(path)
-    return unique
+            key = str(candidate.path).casefold()
+        if key not in seen:
+            seen.add(key)
+            found.append(candidate.path)
+    return found
+
+
+def wechat_data_report(explicit: str | os.PathLike | None = None,
+                       home: Path | None = None):
+    """Discovery report for WeChat (kept separate to avoid a circular import)."""
+    from . import discovery
+    return discovery.discover_wechat(explicit=explicit, home=home)
+
+
+def normalize_wechat_data_dir(path: str | os.PathLike) -> list[Path]:
+    """Resolve a manually supplied path to usable ``db_storage`` folders.
+
+    Accepts ``db_storage`` itself, an account folder that contains it, or an
+    ``xwechat_files`` root with several accounts.
+    """
+    from . import discovery
+    candidates = discovery.probe_wechat(path, 'explicit', '手动指定')
+    return [candidate.path for candidate in candidates if candidate.usable]
+
+
+def _state(found: bool, data: Path | None, layout: str | None,
+           key_error: str | None = None) -> str:
+    if found:
+        return 'ok'
+    if layout == 'wechat3':
+        return 'unsupported'
+    if data is not None:
+        return 'permission' if key_error and '权限' in key_error else 'no_key'
+    return 'no_data'
 
 
 def discover(explicit: str | os.PathLike | None = None) -> dict:
-    """Find a usable profile without opening any database."""
-    checked: list[str] = []
-    data_hits: list[Path] = []
+    """Find a usable profile or data directory without opening any database."""
+    from . import discovery
+    checked: list[dict] = []
     errors: list[str] = []
+    key_candidates: list[dict] = []
+    hints: list[str] = []
 
-    def report(profile: Profile | None, data: Path | None = None, note: str = '') -> dict:
+    def report(profile: Profile | None, data: Path | None = None, note: str = '',
+               state: str | None = None, candidates: list[dict] | None = None,
+               report_obj=None) -> dict:
+        state_value = state or _state(profile is not None, data, None, errors[0] if errors else None)
         return {
             'found': profile is not None,
             'profile': str(profile.root.resolve()) if profile else None,
             'db_dir': str(profile.db_dir) if profile else None,
             'data_dir': str(data) if data else None,
             'checked': checked,
+            'candidates': candidates or [],
+            'key_candidates': key_candidates,
+            'hints': hints,
+            'state': state_value,
             'message': note or '没有找到密钥文件，请选择密钥目录。',
+            'discovery': report_obj.to_dict() if report_obj is not None else None,
         }
 
     def usable(path: Path) -> Profile | None:
@@ -192,21 +190,46 @@ def discover(explicit: str | os.PathLike | None = None) -> dict:
 
     if explicit:
         path = Path(explicit).expanduser()
-        checked.append(str(path))
+        checked.append({'path': str(path), 'source': 'explicit', 'ok': False,
+                        'reason': '用户指定的密钥/数据目录'})
         if _profile_ok(path):
             profile = usable(path)
-            return report(profile, note='已使用指定目录' if profile else errors[-1])
-        return report(None, _data_dir(path), '指定目录须同时包含 config.json 和 all_keys.json。')
+            if profile is not None:
+                checked[-1]['ok'] = True
+                return report(profile, note='已使用指定目录', state='ok')
+            return report(None, state='no_key', note=errors[-1])
+        data_report = wechat_data_report(explicit=path)
+        candidates = [item.to_dict() for item in data_report.ranked()]
+        hints.extend(data_report.hints)
+        best = data_report.best(('wechat4',))
+        if best is not None:
+            checked[-1]['ok'] = True
+            return report(None, best.path,
+                          '指定目录是微信数据目录，请点击「提取微信密钥」。',
+                          state='no_key', candidates=candidates, report_obj=data_report)
+        three_x = data_report.best(('wechat3',))
+        if three_x is not None:
+            return report(None, three_x.path,
+                          '检测到微信 3.x 数据；当前仅支持 4.x 自动解密，可手动指定 db_storage 或升级微信。',
+                          state='unsupported', candidates=candidates, report_obj=data_report)
+        return report(None, note='指定目录须同时包含 config.json 和 all_keys.json，'
+                                '或填写微信 db_storage 数据目录。', state='no_data',
+                     candidates=candidates, report_obj=data_report)
 
     home = Path.home()
     direct = [home / '.wechat-cli', home / 'wechat-cli']
     if env := os.environ.get(PROFILE_ENV):
         direct.insert(0, Path(env).expanduser())
     for path in direct:
-        checked.append(str(path))
+        checked.append({'path': str(path), 'source': 'key-profile', 'ok': False,
+                        'reason': '密钥目录'})
+        key_candidates.append({'path': str(path), 'ok': False})
         if _profile_ok(path) and (profile := usable(path)):
-            return report(profile, note='已找到可用的密钥目录')
+            checked[-1]['ok'] = True
+            key_candidates[-1]['ok'] = True
+            return report(profile, note='已找到可用的密钥目录', state='ok')
 
+    data_hits: list[Path] = []
     for root_name in SEARCH_ROOTS:
         root = (home / root_name).resolve()
         if not root.is_dir():
@@ -218,17 +241,42 @@ def discover(explicit: str | os.PathLike | None = None) -> dict:
         for child in children:
             if not child.is_dir() or child.name.startswith('.'):
                 continue
-            checked.append(str(child))
+            checked.append({'path': str(child), 'source': 'key-search', 'ok': False,
+                            'reason': '搜索密钥目录'})
+            key_candidates.append({'path': str(child), 'ok': False})
             if _profile_ok(child) and (profile := usable(child)):
-                return report(profile, note='已找到可用的密钥目录')
-            if data := _data_dir(child):
-                data_hits.append(data)
+                checked[-1]['ok'] = True
+                key_candidates[-1]['ok'] = True
+                return report(profile, note='已找到可用的密钥目录', state='ok')
+            for candidate in discovery.probe_wechat(child, 'scan', '搜索密钥目录时发现'):
+                if candidate.usable and candidate.path not in data_hits:
+                    data_hits.append(candidate.path)
 
-    for data in wechat_data_dirs():
-        if data not in data_hits:
-            data_hits.append(data)
-    if errors:
-        return report(None, note=errors[0])
+    data_report = discovery.discover_wechat()
+    for candidate in data_report.ranked(('wechat4',)):
+        if candidate.usable and candidate.path not in data_hits:
+            data_hits.append(candidate.path)
+    hints.extend(data_report.hints)
+    candidates = [item.to_dict() for item in data_report.ranked()]
+    checked.extend(item for item in data_report.checked if item not in checked)
+
     if data_hits:
-        return report(None, data_hits[0], '找到了微信数据目录，请点击「提取微信密钥」，或指定密钥目录。')
-    return report(None)
+        # A broken key file must never hide the fact that data was found.
+        message = '找到了微信数据目录，请点击「提取微信密钥」，或指定密钥目录。'
+        return report(None, data_hits[0], message, state='no_key',
+                      candidates=candidates, report_obj=data_report)
+    three_x = data_report.best(('wechat3',))
+    if three_x is not None:
+        return report(None, three_x.path,
+                      '检测到微信 3.x 数据；当前仅支持 4.x 自动解密，可手动指定 db_storage 或升级微信。',
+                      state='unsupported', candidates=candidates, report_obj=data_report)
+    if errors:
+        return report(None, note=errors[0], state='no_key',
+                      candidates=candidates, report_obj=data_report)
+    detail = data_report.summary()
+    note = '没有找到微信数据目录。'
+    if detail:
+        note += f'已检查：{detail}。'
+    note += '请登录电脑版微信并同步消息后重试，或点「手动指定」。'
+    return report(None, note=note, state='no_data', candidates=candidates,
+                  report_obj=data_report)

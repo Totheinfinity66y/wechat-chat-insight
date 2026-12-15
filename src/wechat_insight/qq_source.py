@@ -227,6 +227,12 @@ _KEY_FILE_ENV = "QQ_INSIGHT_KEY_FILE"
 
 
 _INI_ENCODINGS = ("utf-8-sig", "gb18030")
+_INI_ERROR: str | None = None
+
+
+def ini_error() -> str | None:
+    """Reason the last ``UserDataInfo.ini`` read failed (for diagnostics only)."""
+    return _INI_ERROR
 
 
 def _read_ini() -> str | None:
@@ -235,20 +241,26 @@ def _read_ini() -> str | None:
     Windows) or in UTF-8, depending on the machine and the path it stores, so
     never assume one encoding: decode with a fallback chain instead.
     """
+    global _INI_ERROR
     try:
         data = _INI.read_bytes()
-    except OSError:
+    except OSError as error:
+        _INI_ERROR = f"无法读取 {_INI}：{error.__class__.__name__}"
         return None
     for encoding in _INI_ENCODINGS:
         try:
-            return data.decode(encoding)
+            text = data.decode(encoding)
         except UnicodeDecodeError:
             continue
+        _INI_ERROR = None
+        return os.path.expandvars(text)
     # GB18030 accepts almost every byte; only truly broken files get here.
-    return data.decode("utf-8", errors="replace")
+    _INI_ERROR = f"{_INI} 的解码结果可能不完整"
+    return os.path.expandvars(data.decode("utf-8", errors="replace"))
 
 
 def _windows_root() -> Path | None:
+    global _INI_ERROR
     text = _read_ini()
     if text is None:
         return None
@@ -256,19 +268,33 @@ def _windows_root() -> Path | None:
     try:
         parser.read_string(text, source=str(_INI))
         value = parser.get("UserDataSet", "UserDataSavePath", fallback="").strip()
-    except (configparser.Error, ValueError):
+    except (configparser.Error, ValueError) as error:
+        _INI_ERROR = f"{_INI} 不是有效的 ini：{error.__class__.__name__}"
         return None
     if not value:
         return None
-    path = Path(value)
+    path = Path(os.path.expandvars(value)).expanduser()
     return path if path.name.lower() == "tencent files" else path / "Tencent Files"
 
 
-def data_roots() -> list[Path]:
-    roots = []
-    for candidate in (_windows_root(), Path.home() / "Documents" / "Tencent Files"):
-        if candidate and candidate.is_dir() and candidate not in roots:
-            roots.append(candidate)
+def data_roots(explicit: str | Path | None = None, home: Path | None = None) -> list[Path]:
+    """Every plausible ``Tencent Files`` root, best evidence first."""
+    roots: list[Path] = []
+    if explicit:
+        path = Path(explicit).expanduser()
+        if path.is_dir():
+            roots.append(path)
+    ini_root = _windows_root()
+    if ini_root is not None and ini_root.is_dir() and ini_root not in roots:
+        roots.append(ini_root)
+    from . import discovery
+    report = discovery.discover_qq(home=home)
+    for candidate in report.ranked(('qq',)):
+        if candidate.usable and candidate.path not in roots:
+            roots.append(candidate.path)
+    legacy = (Path(home) if home is not None else Path.home()) / "Documents" / "Tencent Files"
+    if legacy.is_dir() and legacy not in roots:
+        roots.append(legacy)
     return roots
 
 
@@ -358,16 +384,49 @@ def locate(db: str | Path | None = None, root: str | Path | None = None,
     if uin:
         accounts = [a for a in accounts if a.uin == uin]
     if not accounts:
-        raise SourceError("没有找到 QQ 数据目录（UserDataInfo.ini 指向的位置下没有 <uin>/nt_qq/nt_db/nt_msg.db）。")
-    # Prefer the account whose nt_msg.db is largest (most history).
-    return max(accounts, key=lambda a: a.db_path.stat().st_size)
+        from . import discovery
+        checked = discovery.discover_qq(root).summary()
+        detail = f"已检查：{checked}。" if checked else ""
+        raise SourceError("没有找到 QQ 数据目录（UserDataInfo.ini 与文档目录下都没有 "
+                          "<QQ号>/nt_qq/nt_db/nt_msg.db）。" + detail)
+    # Prefer the account with the largest history, then the most recently written.
+    def rank(account: Account) -> tuple[int, float]:
+        try:
+            stat = account.db_path.stat()
+            return stat.st_size, stat.st_mtime
+        except OSError:
+            return 0, 0.0
+    return max(accounts, key=rank)
+
+
+def saved_key_matches(account: Account, key: str) -> bool | None:
+    """Check a saved key against ``nt_msg.db`` page 1.
+
+    ``False`` means the key is demonstrably stale; ``None`` means the probe
+    could not be read (locked/being written), so callers must not reject it.
+    """
+    try:
+        with account.db_path.open("rb") as handle:
+            raw = handle.read(HEADER_SIZE + PAGE_SIZE)
+    except OSError:
+        return None
+    if len(raw) < HEADER_SIZE + PAGE_SIZE:
+        return None
+    return verify(raw, key) is not None
 
 
 def load_profile(db: str | Path | None = None, key: str | None = None,
                  key_file: str | Path | None = None, root: str | Path | None = None,
                  uin: str | None = None) -> QQProfile:
     account = locate(db, root, uin)
-    return QQProfile(account=account, key=load_key(key, key_file, account.db_dir))
+    resolved = load_key(key, key_file, account.db_dir)
+    state = saved_key_matches(account, resolved)
+    if state is False:
+        raise SourceError(
+            "已保存的 QQ 密钥无法解开 nt_msg.db（可能已过期或 QQ 重新登录过）。"
+            "请保持 QQ 运行，然后在页面点击「提取QQ密钥」重新提取。"
+        )
+    return QQProfile(account=account, key=resolved)
 
 
 # ---------------------------------------------------------------- source ------

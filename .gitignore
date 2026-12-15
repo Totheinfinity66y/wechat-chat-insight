@@ -8,4 +8,6 @@ dist/
 report/
 reports/
 *.log
+pre-release-report.json
+sandbox-report.json
 .DS_Store

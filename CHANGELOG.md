@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.2.11
+
+- 重写数据目录发现逻辑：不再只猜 `Documents`，而是同时检查用户指定路径、微信/QQ 厂商 ini、Windows 文档 Known Folder、User Shell Folders、每个 OneDrive 根与 `OneDrive\文档` 这类本地化目录、默认布局和 Microsoft Store 路径，并按证据强弱与新鲜度排序。修复 OneDrive 根目录下 `xwechat_files` 和 OneDrive 本地化「文档」下 `Tencent Files` 找不到的问题。
+- 按内容而不是名字识别布局：`db_storage` 里有 `message/`、`contact/` 或 `*.db` 才算微信 4.x；`WeChat Files\<wxid>\Msg` 识别为微信 3.x 并明确提示（本轮不做 3.x 解密）；`<QQ号>/nt_qq/nt_db/nt_msg.db` 才算 QQ。
+- 状态不再合并成「请先登录」：区分未安装 / 有数据但无密钥 / 已可用 / 可提取 / 权限不足 / 版本不支持，页面会显示「查了哪些路径、各自为什么不行」。
+- `config.json` 里过期的 `db_dir`、ini 里失效的路径都会先重新校验，含数据库才复用，否则重新发现；多个账号全部列出并按消息库最近修改 / 大小排序。
+- 配置读取兼容 UTF-8 BOM、GB18030、`%VAR%` 和损坏 ini；解析失败只记诊断，不抛异常。QQ 已保存密钥在加载前用 `nt_msg.db` 页 1 HMAC 校验，失效时明确提示重新提取。
+- 微信进程检测同时识别 `Weixin.exe` 与 `WeChat.exe`；`OpenProcess` 全部失败时区分「权限不足」，不再误报「未登录或版本不匹配」。
+- 新增脱敏诊断包：设置栏「导出诊断」、`GET /api/diagnostics`（`?download=1` 下载）、`python -m wechat_insight diagnose --out <文件>`。只含路径（家目录替换为 `%USERPROFILE%`）、文件名、大小、计数、进程名/PID 与最后 100 行日志，绝不含密钥或消息正文。
+- 服务端日志写入 `%LOCALAPPDATA%\ChatJournal\logs\chat-journal.log`（512KB × 2 轮转），记录启动、发现结论与 API 异常。
+- Windows 启动器支持 `--diagnose`（跑完诊断即退出）和 `--no-open`（冒烟测试不打开浏览器），启动/解包信息改走 stderr，诊断 JSON 在 stdout 保持干净。
+- 发布流程新增跨机器闸门：`tests/test_discovery_matrix.py`（12 类模拟环境）、`packaging/pre_release.py`、`windows-smoke` CI 工作流、`packaging/sandbox_smoke.ps1` 与 `docs/release-checklist.md`。
+- 测试增加到 97 项。
+
 ## 0.2.10
 
 - 修复换电脑后 QQ 数据源发现失败：`UserDataInfo.ini` 在中文 Windows 上可能由 QQ 以 GBK / GB18030 写入，旧代码硬编码按 UTF-8 读取，遇到含中文的数据目录（如 `D:\QQ文件\Tencent Files`）会抛 `UnicodeDecodeError`，导致整个程序启动失败。现在按 `utf-8-sig` → `gb18030` 依次回退解码，并兼容带 BOM 的 UTF-8 与 `%` 字符路径；无法解析时安静退回默认目录。

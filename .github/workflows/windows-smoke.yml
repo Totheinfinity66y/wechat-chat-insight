@@ -1,0 +1,41 @@
+name: windows-smoke
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Unit and discovery-matrix tests
+        run: pytest
+
+      - name: Build Windows EXE
+        run: python packaging/build_windows.py
+
+      - name: Diagnose and demo smoke (pre-release gate)
+        run: python packaging/pre_release.py --skip-pytest --skip-build
+
+      - name: Upload pre-release report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pre-release-report
+          path: pre-release-report.json
+          if-no-files-found: warn

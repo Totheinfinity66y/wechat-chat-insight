@@ -17,12 +17,27 @@ internal static class WindowsLauncher
         Console.OutputEncoding = new UTF8Encoding(false);
         try
         {
-            Console.WriteLine("Starting Chat Journal. Close this window to stop the local server.");
+            Console.Error.WriteLine("Starting Chat Journal. Close this window to stop the local server.");
             string installation = EnsureRuntime();
             string python = Path.Combine(installation, "runtime", "python.exe");
-            string options = "-I -B -X utf8 -u -m wechat_insight serve --port 0 --open";
-            if (args.Length > 0)
-                options += " " + String.Join(" ", Array.ConvertAll(args, QuoteArgument));
+            bool diagnose = false;
+            bool noOpen = false;
+            var passThrough = new System.Collections.Generic.List<string>();
+            foreach (string argument in args)
+            {
+                if (argument == "--diagnose")
+                    diagnose = true;
+                else if (argument == "--no-open")
+                    noOpen = true;
+                else
+                    passThrough.Add(argument);
+            }
+            string command = diagnose ? "diagnose" : "serve --port 0";
+            if (!diagnose && !noOpen)
+                command += " --open";
+            string options = "-I -B -X utf8 -u -m wechat_insight " + command;
+            if (passThrough.Count > 0)
+                options += " " + String.Join(" ", passThrough.ConvertAll(QuoteArgument).ToArray());
 
             var start = new ProcessStartInfo(python, options);
             start.UseShellExecute = false;
@@ -72,8 +87,8 @@ internal static class WindowsLauncher
             Directory.CreateDirectory(staging);
             try
             {
-                Console.WriteLine("Unpacking the embedded runtime for this Windows user…");
-                Console.WriteLine("Target: " + installation);
+                Console.Error.WriteLine("Unpacking the embedded runtime for this Windows user…");
+                Console.Error.WriteLine("Target: " + installation);
                 payload.Position = 0;
                 ExtractRuntime(payload, staging);
                 File.WriteAllText(Path.Combine(staging, ".complete"), hash);
@@ -151,14 +166,14 @@ internal static class WindowsLauncher
                 if (done == total || (now - lastReport).TotalMilliseconds >= 700)
                 {
                     int percent = total == 0 ? 100 : (int)(done * 100L / total);
-                    Console.Write("\rUnpacking runtime: {0}% ({1}/{2} files, {3:0} MB)",
+                    Console.Error.Write("\rUnpacking runtime: {0}% ({1}/{2} files, {3:0} MB)",
                                   percent, done, total, written / 1048576.0);
-                    Console.Out.Flush();
+                    Console.Error.Flush();
                     lastReport = now;
                 }
             }
-            Console.WriteLine();
-            Console.Out.Flush();
+            Console.Error.WriteLine();
+            Console.Error.Flush();
         }
     }
 

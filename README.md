@@ -56,9 +56,10 @@ wechat-insight export --contact 一鸿 --out report    # 直接导出离线报�
 wechat-insight export --contact 一鸿 --sections symmetry,response,words
 wechat-insight export --contact 一鸿 --mask --redact "毕业,宿舍"
 wechat-insight export-group --demo --a demo_peer_1 --b demo_elder_1 --names
+wechat-insight diagnose --out diag.json             # 脱敏诊断包（路径/计数/日志，无密钥）
 ```
 
-密钥目录不用手填：工具会依次找 `~/.wechat-cli`、桌面、下载、文档以及 `Documents\xwechat_files\*\db_storage`；找不到密钥时，页面顶部可点击「提取微信密钥」，从已登录并运行的电脑版微信只读提取密钥并写入 `~/.wechat-cli`，也可以手动指定目录。
+密钥目录不用手填：工具会依次找 `~/.wechat-cli`、桌面、下载、文档、每个 OneDrive 根与本地化「文档」、微信自己的 ini 配置，以及 `xwechat_files\<wxid>\db_storage`；找不到密钥时，页面顶部可点击「提取微信密钥」，从已登录并运行的电脑版微信只读提取密钥并写入 `~/.wechat-cli`，也可以手动指定 `db_storage` 目录。
 
 ## QQ 数据源
 
@@ -73,7 +74,7 @@ wechat-insight --qq export --contact 孙乐涵 --out report
 python -m wechat_insight qq-key             # 首次：从运行中的 QQ 提取数据库密钥
 ```
 
-- **自动定位**：数据根目录读 `C:\Users\Public\Documents\Tencent\QQ\UserDataInfo.ini` 的 `UserDataSavePath`，账号取 `<QQ号>\nt_qq\nt_db\nt_msg.db`（多账号取历史最多者，可用 `--qq-uin` 指定）。
+- **自动定位**：数据根目录读 `C:\Users\Public\Documents\Tencent\QQ\UserDataInfo.ini` 的 `UserDataSavePath`；该路径已过期（旧用户名、被 OneDrive 重定向、本地化成「文档」）时会继续查找所有文档目录下的 `Tencent Files`，账号取 `<QQ号>\nt_qq\nt_db\nt_msg.db`（多账号按历史最多者，可用 `--qq-uin` 指定）。已保存密钥在加载前会用 `nt_msg.db` 页 1 校验，失效时提示重新提取。
 - **界面切换**：普通启动（`启动聊天小站.bat` 或 `wechat-insight serve`）后，页面「数据源」处会同时列出微信和 QQ，可随时点选热切换，无需重启；`--qq` 只是把 QQ 设为默认来源。未配置密钥的 QQ 也可以点击查看原因，并直接在页面顶部点「提取QQ密钥」。
 - **自动取密钥**：依次查 `QQ_INSIGHT_KEY` 环境变量、`--qq-key-file`、`~/.qq-insight/key.txt`、`~/qq-work/qq_key.txt`；都没有时在页面顶部点「提取QQ密钥」，或运行一次 `qq-key`（只读扫描运行中的 QQ 进程内存，不注入、不修改，密钥只保存到本机 `~/.qq-insight/key.txt`）。
 - **解密**：纯 Python SQLCipher（KDF SHA512/4000、页 HMAC SHA1、reserve 48），在内存中完成，密钥与正文不落盘、不出网。
@@ -110,7 +111,11 @@ Android 使用系统文件选择器。受 Android 应用存储隔离限制，微
 
 使用自己的微信记录时，先登录并保持电脑版微信运行，双击 EXE 打开页面后，在页面顶部点击「提取微信密钥」：工具会自动查找本机微信数据目录（如 `Documents\xwechat_files\*\db_storage`），只读扫描微信进程内存提取各数据库密钥，逐个校验后保存到 `~/.wechat-cli`，页面随即刷新为可用。已有有效的 `config.json`、`all_keys.json` 时也可以直接使用或「手动指定」密钥目录；「手动指定」也可填写微信的 `db_storage` 数据目录（例如 `Documents\xwechat_files\wxid_...\db_storage`）。密钥只保存在本机用户目录，不随分发文件外传。关闭启动窗口即可停止服务。演示数据不是真实数据的替代品，只作为练习模式保留。
 
+0.2.11 起，自动查找会同时参考 OneDrive 根目录与本地化「文档」、微信 / QQ 自己的 ini 配置、Windows 文档 Known Folder 和 Store 版路径；页面会列出查过哪些路径、各自为什么不可用。仍然找不到或提取密钥失败时，点「导出诊断」得到一个脱敏 JSON（路径、计数、进程、日志末尾，不含密钥或消息正文），发给维护者即可定位。命令行也可运行 `python -m wechat_insight diagnose --out diag.json`；日志在 `%LOCALAPPDATA%\ChatJournal\logs\chat-journal.log`。
+
 如需从源码重建，在装有项目依赖和 `packaging` 的完整 Windows x64 Python 3.11+ 环境中运行 `python packaging/build_windows.py`。构建使用 Windows .NET Framework 的 C# 编译器，默认从 Windows 系统目录收集 x64 Microsoft C++ 运行库，也可以用 `--vc-runtime` 指定其目录。构建结果默认输出到 `dist/` 并打印 SHA-256。
+
+发布前必须通过 `python packaging/pre_release.py`（pytest → 构建 → `--diagnose` → demo 健康检查）、`windows-smoke` CI 与 Windows Sandbox 验证，详见 [docs/release-checklist.md](docs/release-checklist.md)。EXE 支持 `--diagnose`（输出脱敏 JSON 后退出）和 `--no-open`（不打开浏览器）。
 
 ## 开发
 
