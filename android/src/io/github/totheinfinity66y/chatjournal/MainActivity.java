@@ -19,6 +19,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import io.github.totheinfinity66y.chatjournal.localdb.LocalChatSource;
+import io.github.totheinfinity66y.chatjournal.localdb.LocalContact;
+import io.github.totheinfinity66y.chatjournal.localdb.LocalDbException;
+import io.github.totheinfinity66y.chatjournal.localdb.qq.QQLocalSource;
+import io.github.totheinfinity66y.chatjournal.localdb.wechat.WeChatLocalSource;
+
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -26,7 +32,9 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -43,12 +51,14 @@ public final class MainActivity extends Activity {
     private final Map<String, Conversation> sources = new HashMap<>();
     private LinearLayout readerPanel, results;
     private TextView status;
-    private Button importButton, wechatButton, qqButton, demoButton, startButton, endButton, saveButton, viewButton;
+    private Button importButton, wechatButton, qqButton, demoButton, autoWechatButton, autoQQButton,
+        startButton, endButton, saveButton, viewButton;
     private Conversation conversation;
     private Conversation.Summary summary;
     private LocalDate start, end;
     private String activeSource;
     private String pendingReport, lastSavedReport;
+    private LocalChatSource pendingAuto;
     private boolean busy;
 
     @Override protected void onCreate(Bundle state) {
@@ -76,7 +86,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout sourceCard = card(page);
         addText(sourceCard, "数据源", 18, INK, true);
-        addText(sourceCard, "安卓端不直接读取微信 / QQ 数据库：先在电脑端小站选择数据源并「导出 Android 导入文件」，再在手机导入。导入后点选即可在微信、QQ 之间切换。", 15, MUTED, false);
+        addText(sourceCard, "已读取或导入的微信、QQ 记录按来源保存在应用内，点选即可切换，重开应用仍保留。", 15, MUTED, false);
         LinearLayout sourceRow = column();
         sourceRow.setOrientation(LinearLayout.HORIZONTAL);
         wechatButton = sourceButton(sourceRow, () -> selectSource("wechat"));
@@ -84,9 +94,18 @@ public final class MainActivity extends Activity {
         demoButton = sourceButton(sourceRow, () -> selectSource("demo"));
         sourceCard.addView(sourceRow, new LinearLayout.LayoutParams(-1, -2));
 
+        LinearLayout autoCard = card(page);
+        addText(autoCard, "本机自动读取（需 Root）", 18, INK, true);
+        addText(autoCard, "直接从手机的微信 / QQ 数据库读取，不必先从电脑导出。仅支持已 Root 的设备；密钥只在内存中使用、不保存，解密缓存用完即删。", 15, MUTED, false);
+        LinearLayout autoRow = column();
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoWechatButton = sourceButton(autoRow, () -> autoRead("wechat"));
+        autoQQButton = sourceButton(autoRow, () -> autoRead("qq"));
+        autoCard.addView(autoRow, new LinearLayout.LayoutParams(-1, -2));
+
         LinearLayout importCard = card(page);
         addText(importCard, "导入聊天记录", 18, INK, true);
-        addText(importCard, "文件会带上来源（微信 / QQ），按来源保存在应用内，重开应用仍可切换。", 15, MUTED, false);
+        addText(importCard, "没有 Root 或自动读取失败时，可从电脑端小站「导出 Android 导入文件」后在这里导入；文件会带上来源（微信 / QQ）。", 15, MUTED, false);
         importButton = button(importCard, "导入聊天记录", true, this::openFile);
         status = addText(page, "", 14, MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -127,6 +146,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        closeQuietly(pendingAuto);
+        pendingAuto = null;
         worker.shutdown();
         super.onDestroy();
     }
@@ -217,8 +238,8 @@ public final class MainActivity extends Activity {
         if (value == null && "demo".equals(key)) value = Conversation.demo();
         if (value == null) {
             String label = Conversation.sourceLabel(key);
-            status.setText("尚未导入" + label + "记录。请先在电脑端小站选择" + label
-                + "，点击「导出 Android 导入文件」，再回到手机导入。");
+            status.setText("尚未读取" + label + "记录。可在「本机自动读取」点「自动读取" + label
+                + "」（需要 Root），或从电脑端小站「导出 Android 导入文件」后在下方导入。");
             return;
         }
         showConversation(value);
@@ -252,12 +273,130 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void autoRead(String key) {
+        if (busy) return;
+        final String label = Conversation.sourceLabel(key);
+        busy = true;
+        status.setText("正在通过 Root 读取" + label + "数据库…首次可能需要在 Root 管理器中允许授权。");
+        updateControls();
+        worker.execute(() -> {
+            LocalChatSource source = null;
+            try {
+                source = "wechat".equals(key) ? new WeChatLocalSource(MainActivity.this)
+                    : new QQLocalSource(MainActivity.this);
+                List<LocalContact> contacts = source.contacts();
+                if (contacts.isEmpty()) throw new LocalDbException("没有找到有聊天记录的联系人。");
+                LocalChatSource ready = source;
+                runOnUiThread(() -> {
+                    if (isDestroyed()) {
+                        closeQuietly(ready);
+                        return;
+                    }
+                    busy = false;
+                    updateControls();
+                    status.setText("已读取" + label + " · 共 " + contacts.size() + " 位联系人，选择要分析的人。");
+                    showContactPicker(ready, key, contacts);
+                });
+            } catch (LocalDbException error) {
+                closeQuietly(source);
+                showImportError(label + "自动读取失败：" + error.getMessage());
+            } catch (RuntimeException error) {
+                closeQuietly(source);
+                showImportError(label + "自动读取失败：" + error.getClass().getSimpleName());
+            }
+        });
+    }
+
+    private void showContactPicker(LocalChatSource source, String key, List<LocalContact> contacts) {
+        pendingAuto = source;
+        String[] items = new String[contacts.size()];
+        for (int index = 0; index < contacts.size(); index++) {
+            LocalContact item = contacts.get(index);
+            items[index] = item.label + " · " + item.messages + " 条消息";
+        }
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle(Conversation.sourceLabel(key) + " · 选择联系人")
+            .setItems(items, (picker, which) -> {
+                pendingAuto = null;
+                loadLocalMessages(source, key, contacts.get(which));
+            })
+            .setNegativeButton("取消", null)
+            .create();
+        dialog.setOnDismissListener(ignored -> {
+            if (pendingAuto == source) {
+                pendingAuto = null;
+                closeQuietly(source);
+                if (!busy) status.setText("已取消自动读取。");
+            }
+        });
+        dialog.show();
+    }
+
+    private void loadLocalMessages(LocalChatSource source, String key, LocalContact contact) {
+        final String label = Conversation.sourceLabel(key);
+        busy = true;
+        status.setText("正在读取 " + contact.label + " 的" + label + "记录…");
+        updateControls();
+        worker.execute(() -> {
+            try {
+                List<long[]> rows = source.messages(contact);
+                if (rows == null || rows.isEmpty()) {
+                    throw new LocalDbException("该联系人在本机没有可分析的消息。");
+                }
+                List<Conversation.Message> messages = new ArrayList<>();
+                for (long[] row : rows) {
+                    if (row == null || row.length < 2) continue;
+                    messages.add(new Conversation.Message(row[0], (int) row[1]));
+                }
+                if (messages.isEmpty()) throw new LocalDbException("该联系人在本机没有可分析的消息。");
+                Conversation value = new Conversation(contact.label, messages, key);
+                persistSource(value);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    sources.put(key, value);
+                    getPreferences(MODE_PRIVATE).edit().putString("activeSource", key).apply();
+                    showConversation(value);
+                });
+            } catch (LocalDbException | IllegalArgumentException error) {
+                showImportError(label + "自动读取失败：" + error.getMessage());
+            } catch (RuntimeException error) {
+                showImportError(label + "自动读取失败：" + error.getClass().getSimpleName());
+            } finally {
+                closeQuietly(source);
+            }
+        });
+    }
+
+    private static void closeQuietly(LocalChatSource source) {
+        if (source == null) return;
+        try {
+            source.close();
+        } catch (RuntimeException ignored) {
+            // Cache cleanup is best-effort; never crash the UI for it.
+        }
+    }
+
+    private void paintAutoButtons() {
+        paintAutoButton(autoWechatButton, "自动读取微信");
+        paintAutoButton(autoQQButton, "自动读取QQ");
+    }
+
+    private void paintAutoButton(Button button, String text) {
+        if (button == null) return;
+        button.setText(text);
+        button.setEnabled(!busy);
+        button.setBackgroundTintList(ColorStateList.valueOf(
+            busy ? Color.rgb(228, 231, 226) : Color.rgb(232, 239, 232)));
+        button.setTextColor(busy ? MUTED : ACCENT);
+    }
+
     private void updateControls() {
         importButton.setEnabled(!busy);
         startButton.setEnabled(!busy);
         endButton.setEnabled(!busy);
         saveButton.setEnabled(!busy && summary != null && pendingReport == null);
         viewButton.setVisibility(lastSavedReport == null ? View.GONE : View.VISIBLE);
+        paintAutoButtons();
         paintSources();
     }
 
