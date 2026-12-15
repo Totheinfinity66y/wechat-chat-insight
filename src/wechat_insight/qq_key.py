@@ -152,10 +152,17 @@ def extract_key(db_path: str | Path, *, verify_with: str | Path | None = None,
     log(f"共 {len(candidates)} 个候选，开始校验（{time.time() - started:.0f}s）…")
 
     _init(page1)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for result in pool.map(_check, candidates):
-            if result:
-                return result.decode("latin-1")
+    # QQ NT uses a 16-byte passphrase. Check that small subset first instead
+    # of making a user wait for hundreds of thousands of long printable runs.
+    preferred = [candidate for candidate in candidates if len(candidate) == 16]
+    remaining = [candidate for candidate in candidates if len(candidate) != 16]
+    for batch in (preferred, remaining):
+        if not batch:
+            continue
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for result in pool.map(_check, batch):
+                if result:
+                    return result.decode("latin-1")
     raise qq_source.SourceError("没有在 QQ 进程内存中找到可用密钥（可能未登录或版本不匹配）。")
 
 

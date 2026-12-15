@@ -12,7 +12,7 @@
 - 服务端日志写入 `%LOCALAPPDATA%\ChatJournal\logs\chat-journal.log`（512KB × 2 轮转），记录启动、发现结论与 API 异常。
 - Windows 启动器支持 `--diagnose`（跑完诊断即退出）和 `--no-open`（冒烟测试不打开浏览器），启动/解包信息改走 stderr，诊断 JSON 在 stdout 保持干净。
 - 发布流程新增跨机器闸门：`tests/test_discovery_matrix.py`（12 类模拟环境）、`packaging/pre_release.py`、`windows-smoke` CI 工作流、`packaging/sandbox_smoke.ps1` 与 `docs/release-checklist.md`。
-- 测试增加到 97 项。
+- 测试增加到 102 项；并恢复同学的 OneDrive 根目录、OneDrive 本地化「文档」、失效 QQ 密钥与 16 字节候选优先校验回归测试。
 
 ## 0.2.10
 

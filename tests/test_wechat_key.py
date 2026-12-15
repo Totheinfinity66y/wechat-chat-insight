@@ -214,3 +214,15 @@ def test_wechat_key_http_endpoint_rejects_demo():
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_data_dir_discovery_finds_xwechat_under_onedrive_root(tmp_path, monkeypatch):
+    onedrive = tmp_path / 'OneDrive'
+    db = onedrive / 'xwechat_files' / 'wxid_onedrive' / 'db_storage'
+    (db / 'message').mkdir(parents=True)
+    (db / 'message' / 'message_0.db').write_bytes(b'x')
+    monkeypatch.setenv('OneDrive', str(onedrive))
+    monkeypatch.delenv('OneDriveConsumer', raising=False)
+    monkeypatch.delenv('OneDriveCommercial', raising=False)
+    monkeypatch.setattr(config, '_documents_dir', lambda: tmp_path / 'redirected-docs')
+    assert db in config.wechat_data_dirs()

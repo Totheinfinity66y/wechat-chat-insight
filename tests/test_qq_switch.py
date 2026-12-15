@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from wechat_insight import qq_key, qq_source
+from wechat_insight import config, qq_key, qq_source
 from wechat_insight.server import Registry, serve
 from wechat_insight.source import SourceError
 
@@ -155,3 +155,57 @@ def test_windows_root_survives_unreadable_ini(tmp_path, monkeypatch):
     ini.write_bytes(b'\x80\x81\xff not an ini')
     monkeypatch.setattr(qq_source, '_INI', ini)
     assert qq_source._windows_root() is None
+
+
+def test_qq_ini_accepts_gb18030(tmp_path, monkeypatch):
+    ini = tmp_path / 'UserDataInfo.ini'
+    text = (
+        '[UserDataSet]\r\n'
+        'UserDataSavePathType=1\r\n'
+        r'UserDataSavePath=C:\Users\徐\Documents\Tencent Files' '\r\n'
+    )
+    ini.write_bytes(text.encode('gb18030'))
+    monkeypatch.setattr(qq_source, '_INI', ini)
+    assert qq_source._windows_root() == Path(r'C:\Users\徐\Documents\Tencent Files')
+
+
+def test_qq_data_roots_include_onedrive_localized_documents(tmp_path, monkeypatch):
+    target = tmp_path / 'OneDrive' / '文档' / 'Tencent Files'
+    target.mkdir(parents=True)
+    monkeypatch.setattr(qq_source, '_windows_root', lambda: tmp_path / 'wrong')
+    monkeypatch.setattr(config, '_documents_dir', lambda: None)
+    monkeypatch.setenv('OneDrive', str(tmp_path / 'OneDrive'))
+    monkeypatch.delenv('OneDriveConsumer', raising=False)
+    monkeypatch.delenv('OneDriveCommercial', raising=False)
+    assert target in qq_source.data_roots()
+
+
+def test_qq_load_profile_rejects_stale_saved_key(tmp_path, monkeypatch):
+    account = qq_source.Account(uin='10001', db_dir=tmp_path / 'nt_db')
+    account.db_dir.mkdir(parents=True)
+    account.db_path.write_bytes(b'\x00' * (qq_source.HEADER_SIZE + qq_source.PAGE_SIZE))
+    monkeypatch.setattr(qq_source, 'locate', lambda *args, **kwargs: account)
+    monkeypatch.setattr(qq_source, 'load_key', lambda *args, **kwargs: 'stale-key')
+    with pytest.raises(SourceError, match='密钥已失效'):
+        qq_source.load_profile(db=account.db_path)
+
+
+def test_qq_extract_key_tries_16_byte_candidates_first(tmp_path, monkeypatch):
+    secret = b'0123456789abcdef'
+    account = qq_source.Account(uin='10001', db_dir=tmp_path / 'nt_db')
+    account.db_dir.mkdir(parents=True)
+    monkeypatch.setattr(qq_source, 'locate', lambda *args, **kwargs: account)
+    monkeypatch.setattr(qq_key, '_page1', lambda path: b'P' * qq_source.PAGE_SIZE)
+    monkeypatch.setattr(qq_key, 'qq_pids', lambda: [123])
+    monkeypatch.setattr(qq_key, '_collect',
+                        lambda pid: ({secret, b'A' * 128, b'B' * 32}, True))
+    checked = []
+
+    def fake_verify(raw, text):
+        checked.append(len(text))
+        return text == secret.decode()
+
+    monkeypatch.setattr(qq_source, 'verify', fake_verify)
+    assert qq_key.extract_key(account.db_path, workers=1) == secret.decode()
+    assert checked[0] == 16
+    assert checked == [16]

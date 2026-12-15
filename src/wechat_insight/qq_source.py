@@ -288,6 +288,12 @@ def data_roots(explicit: str | Path | None = None, home: Path | None = None) -> 
     if ini_root is not None and ini_root.is_dir() and ini_root not in roots:
         roots.append(ini_root)
     from . import discovery
+    # Same document/OneDrive/localised scan as the discovery engine, but return
+    # every matching root (even one without an account yet) so callers can probe it.
+    for root, _source, _confidence in discovery.documents_roots(home):
+        for match in discovery.child_scan(root, ('tencent files',), depth=2):
+            if match not in roots:
+                roots.append(match)
     report = discovery.discover_qq(home=home)
     for candidate in report.ranked(('qq',)):
         if candidate.usable and candidate.path not in roots:
@@ -423,7 +429,7 @@ def load_profile(db: str | Path | None = None, key: str | None = None,
     state = saved_key_matches(account, resolved)
     if state is False:
         raise SourceError(
-            "已保存的 QQ 密钥无法解开 nt_msg.db（可能已过期或 QQ 重新登录过）。"
+            "已保存的 QQ 密钥已失效，无法解开 nt_msg.db（可能已过期或 QQ 重新登录过）。"
             "请保持 QQ 运行，然后在页面点击「提取QQ密钥」重新提取。"
         )
     return QQProfile(account=account, key=resolved)
